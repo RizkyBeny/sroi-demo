@@ -3,15 +3,17 @@ import { ArrowRight, FileText } from "lucide-react";
 import { prisma } from "@/app/lib/prisma";
 import { requireSession } from "@/app/lib/auth";
 import { AppShell } from "@/app/components/AppShell";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { formatDateTimeID, formatSroiRatio } from "@/lib/formatters";
 
 export default async function ReportsPage() {
@@ -21,7 +23,9 @@ export default async function ReportsPage() {
     where: { program: { orgId: session.orgId } },
     include: {
       program: true,
-      sroiResult: true,
+      sroiResult: {
+        include: { wave: { select: { name: true } } },
+      },
       author: { select: { name: true } },
     },
     orderBy: { publishedAt: "desc" },
@@ -56,39 +60,63 @@ export default async function ReportsPage() {
             </CardContent>
           </Card>
         ) : (
-          <div className="grid gap-4 md:grid-cols-2">
-            {reports.map((r) => (
-              <Card key={r.id} className="surface-card rounded-2xl">
-                <CardHeader>
-                  <div className="flex items-center justify-between gap-2">
-                    <Badge variant="secondary">{r.versionLabel}</Badge>
-                    <span className="text-xs text-muted-foreground">
-                      {formatDateTimeID(r.publishedAt)}
-                    </span>
-                  </div>
-                  <CardTitle className="text-base mt-1">{r.title}</CardTitle>
-                  <CardDescription>
-                    {r.program.name} • Oleh {r.author.name}
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="flex items-center justify-between pt-0">
-                  <span className="text-sm font-semibold tabular-nums text-primary">
-                    Rasio:{" "}
-                    {formatSroiRatio(
-                      r.sroiResult.sroiRatio,
-                      r.sroiResult.totalInvestment
-                    )}
-                  </span>
-                  <Link href={`/reports/${r.id}`}>
-                    <Button variant="outline" size="sm">
-                      Buka &amp; Cetak PDF
-                      <ArrowRight className="size-4 ml-1" />
-                    </Button>
-                  </Link>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
+          <Card className="surface-card rounded-2xl overflow-hidden">
+            <CardContent className="p-0">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Judul Laporan</TableHead>
+                    <TableHead>Periode</TableHead>
+                    <TableHead>Versi</TableHead>
+                    <TableHead className="text-right">Rasio SROI</TableHead>
+                    <TableHead>Diterbitkan</TableHead>
+                    <TableHead className="text-right">Aksi</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {reports.map((r) => (
+                    <TableRow key={r.id}>
+                      <TableCell className="py-3.5">
+                        <Link
+                          href={`/reports/${r.id}`}
+                          className="font-medium hover:text-primary hover:underline"
+                        >
+                          {r.title}
+                        </Link>
+                        <div className="text-xs text-muted-foreground">
+                          {r.program.name}
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground py-3.5">
+                        {r.sroiResult.wave?.name ?? "Semua Periode"}
+                      </TableCell>
+                      <TableCell className="py-3.5">
+                        <Badge variant="secondary">{r.versionLabel}</Badge>
+                      </TableCell>
+                      <TableCell className="text-right font-semibold tabular-nums text-primary py-3.5">
+                        {formatSroiRatio(
+                          r.sroiResult.sroiRatio,
+                          r.sroiResult.totalInvestment
+                        )}
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground py-3.5">
+                        <div>{formatDateTimeID(r.publishedAt)}</div>
+                        <div>oleh {r.author.name}</div>
+                      </TableCell>
+                      <TableCell className="text-right py-3.5">
+                        <Link href={`/reports/${r.id}`}>
+                          <Button variant="outline" size="sm">
+                            Buka / PDF
+                            <ArrowRight className="size-3.5 ml-1" />
+                          </Button>
+                        </Link>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </CardContent>
+          </Card>
         )}
       </div>
     </AppShell>

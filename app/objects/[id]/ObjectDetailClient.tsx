@@ -2,13 +2,23 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { ShieldAlert } from "lucide-react";
+import { ShieldAlert, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   anonymizeObjectAction,
   updateObjectStatusAction,
 } from "@/app/actions/object";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -17,7 +27,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Input } from "@/components/ui/input";
 
 const STATUS_OPTIONS = [
   { value: "TERDAFTAR", label: "Terdaftar" },
@@ -36,6 +45,7 @@ const HEALTH_OPTIONS = [
 
 export function ObjectDetailClient({
   objectId,
+  objectName,
   currentStatus,
   currentHealth,
   canMonitor,
@@ -43,6 +53,7 @@ export function ObjectDetailClient({
   isAnonymized,
 }: {
   objectId: string;
+  objectName: string;
   currentStatus: string;
   currentHealth: string;
   canMonitor: boolean;
@@ -54,6 +65,10 @@ export function ObjectDetailClient({
   const [healthStatus, setHealthStatus] = React.useState(currentHealth);
   const [note, setNote] = React.useState("");
   const [saving, setSaving] = React.useState(false);
+  const [statusAnnouncement, setStatusAnnouncement] = React.useState("");
+
+  const [confirmOpen, setConfirmOpen] = React.useState(false);
+  const [anonymizing, setAnonymizing] = React.useState(false);
 
   async function handleUpdateStatus(e: React.FormEvent) {
     e.preventDefault();
@@ -70,6 +85,7 @@ export function ObjectDetailClient({
         return;
       }
       toast.success("Status objek diperbarui");
+      setStatusAnnouncement(`Status ${objectName} diperbarui menjadi ${status}`);
       setNote("");
       router.refresh();
     } finally {
@@ -78,64 +94,67 @@ export function ObjectDetailClient({
   }
 
   async function handleAnonymize() {
-    if (
-      !window.confirm(
-        "Anonimkan data pribadi objek ini sesuai UU PDP? Nama, kontak, dan koordinat akan dihapus tanpa merusak agregat SROI."
-      )
-    ) {
-      return;
+    setAnonymizing(true);
+    try {
+      const res = await anonymizeObjectAction(objectId);
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+      toast.success("Data pribadi objek berhasil dianonimkan");
+      setConfirmOpen(false);
+      router.refresh();
+    } finally {
+      setAnonymizing(false);
     }
-    const res = await anonymizeObjectAction(objectId);
-    if (!res.ok) {
-      toast.error(res.error);
-      return;
-    }
-    toast.success("Data pribadi objek berhasil dianonimkan");
-    router.refresh();
   }
 
   return (
     <div className="space-y-4">
+      <div role="status" aria-live="polite" className="sr-only">
+        {statusAnnouncement}
+      </div>
+
       {canMonitor && (
         <form onSubmit={handleUpdateStatus} className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <Label>Siklus Status</Label>
-              <Select value={status} onValueChange={setStatus}>
-                <SelectTrigger>
-                  <SelectValue>
-                    {STATUS_OPTIONS.find((o) => o.value === status)?.label ??
-                      status}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {STATUS_OPTIONS.map((o) => (
-                    <SelectItem key={o.value} value={o.value}>
-                      {o.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label>Indikator Kesehatan</Label>
-              <Select value={healthStatus} onValueChange={setHealthStatus}>
-                <SelectTrigger>
-                  <SelectValue>
-                    {HEALTH_OPTIONS.find((o) => o.value === healthStatus)
-                      ?.label ?? healthStatus}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {HEALTH_OPTIONS.map((o) => (
-                    <SelectItem key={o.value} value={o.value}>
-                      {o.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+          <div className="space-y-1.5 min-w-0">
+            <Label htmlFor="obj-status-select">Siklus Status</Label>
+            <Select value={status} onValueChange={setStatus}>
+              <SelectTrigger id="obj-status-select" className="min-h-10 sm:min-h-9">
+                <SelectValue>
+                  {STATUS_OPTIONS.find((o) => o.value === status)?.label ??
+                    status}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {STATUS_OPTIONS.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
+
+          <div className="space-y-1.5 min-w-0">
+            <Label htmlFor="obj-health-select">Indikator Kesehatan</Label>
+            <Select value={healthStatus} onValueChange={setHealthStatus}>
+              <SelectTrigger id="obj-health-select" className="min-h-10 sm:min-h-9">
+                <SelectValue>
+                  {HEALTH_OPTIONS.find((o) => o.value === healthStatus)
+                    ?.label ?? healthStatus}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {HEALTH_OPTIONS.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
           <div className="space-y-1.5">
             <Label htmlFor="status-note">Catatan Pembaruan</Label>
             <Input
@@ -143,25 +162,71 @@ export function ObjectDetailClient({
               placeholder="mis. Kunjungan lapangan Q2 selesai"
               value={note}
               onChange={(e) => setNote(e.target.value)}
+              className="text-base sm:text-sm min-h-10 sm:min-h-9"
             />
           </div>
-          <Button type="submit" size="sm" disabled={saving}>
-            {saving ? "Menyimpan..." : "Perbarui Status"}
+
+          <Button
+            type="submit"
+            size="sm"
+            disabled={saving}
+            className="w-full min-h-10 sm:min-h-9"
+          >
+            <CheckCircle2 className="size-4 mr-1.5" aria-hidden="true" />
+            {saving ? "Menyimpan..." : "Simpan Status"}
           </Button>
         </form>
       )}
 
       {canAdmin && !isAnonymized && (
-        <div className="pt-3 border-t border-border">
-          <Button
-            type="button"
-            variant="destructive"
-            size="sm"
-            onClick={handleAnonymize}
-          >
-            <ShieldAlert className="size-4 mr-1.5" />
-            Anonimkan Data Pribadi (UU PDP)
-          </Button>
+        <div className="pt-4 border-t border-border space-y-2">
+          <p className="text-xs text-muted-foreground leading-relaxed">
+            Sesuai UU PDP, Anda dapat menghapus identitas pribadi (nama, kontak,
+            koordinat) tanpa merusak agregat SROI terbit.
+          </p>
+          <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
+            <DialogTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  className="w-full min-h-10 sm:min-h-9"
+                />
+              }
+            >
+              <ShieldAlert className="size-4 mr-1.5" aria-hidden="true" />
+              Anonimkan Data Pribadi
+            </DialogTrigger>
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>Konfirmasi Anonimisasi UU PDP</DialogTitle>
+                <DialogDescription>
+                  Tindakan ini tidak dapat dibatalkan. Nama{" "}
+                  <strong>{objectName}</strong>, nomor kontak, dan koordinat
+                  lokasi akan dihapus permanen, sementara nilai bantuan dan
+                  agregat SROI tetap terjaga.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setConfirmOpen(false)}
+                >
+                  Batal
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  disabled={anonymizing}
+                  onClick={handleAnonymize}
+                >
+                  {anonymizing ? "Memproses..." : "Ya, Anonimkan Permanen"}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </div>
       )}
     </div>

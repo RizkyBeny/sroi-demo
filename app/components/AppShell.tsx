@@ -219,7 +219,7 @@ export function AppShell({
   return (
     <div className="min-h-screen flex bg-background">
       {/* Desktop Sidebar */}
-      <aside className="no-print hidden lg:flex lg:w-64 lg:flex-col border-r border-sidebar-border bg-sidebar shrink-0">
+      <aside className="no-print hidden lg:flex lg:w-64 lg:flex-col lg:sticky lg:top-0 lg:h-screen border-r border-sidebar-border bg-sidebar shrink-0">
         <div className="h-14 flex items-center gap-2.5 px-4 border-b border-sidebar-border">
           <div className="size-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center border border-primary/20">
             <Sprout className="size-4" strokeWidth={2} />

@@ -26,6 +26,7 @@ export async function addMilestoneAction(input: {
     },
   });
 
+  revalidatePath(`/programs/${input.programId}`);
   revalidatePath(`/programs/${input.programId}/monitoring`);
   return { ok: true };
 }
@@ -45,6 +46,7 @@ export async function toggleMilestoneStatusAction(
     },
   });
 
+  revalidatePath(`/programs/${m.programId}`);
   revalidatePath(`/programs/${m.programId}/monitoring`);
   return { ok: true };
 }
@@ -101,6 +103,7 @@ export async function recordCheckinIndicatorAction(input: {
     message: `Check-in monitoring ${input.metricLabel}: ${input.value} ${input.unit}`,
   });
 
+  revalidatePath(`/programs/${input.programId}`);
   revalidatePath(`/programs/${input.programId}/monitoring`);
   revalidatePath(`/objects/${input.csrObjectId}`);
   revalidatePath("/dashboard");
@@ -116,6 +119,7 @@ export async function resolveAlertAction(alertId: string) {
     data: { isResolved: true, resolvedAt: new Date() },
   });
 
+  revalidatePath(`/programs/${alert.programId}`);
   revalidatePath(`/programs/${alert.programId}/monitoring`);
   revalidatePath("/dashboard");
   return { ok: true };
@@ -205,6 +209,7 @@ export async function publishReportAction(input: {
     message: `Laporan "${report.title}" diterbitkan`,
   });
 
+  revalidatePath(`/programs/${input.programId}`);
   revalidatePath("/reports");
   return { ok: true, reportId: report.id };
 }

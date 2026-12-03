@@ -1,7 +1,8 @@
 import { prisma } from "@/app/lib/prisma";
 import { requireSession } from "@/app/lib/auth";
-import { requirePermission, ROLE_LABELS, type UserRole } from "@/app/lib/acl";
+import { requirePermission } from "@/app/lib/acl";
 import { AppShell } from "@/app/components/AppShell";
+import { AdminUsersClient } from "./AdminUsersClient";
 import {
   Card,
   CardContent,
@@ -51,46 +52,18 @@ export default async function AdminPage() {
           </p>
         </div>
 
-        <Card className="surface-card rounded-2xl overflow-hidden">
-          <CardHeader>
-            <CardTitle className="text-base">Pengguna &amp; Peran</CardTitle>
-            <CardDescription>
-              Daftar akun aktif pada organisasi {session.orgName}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="p-0">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Nama</TableHead>
-                  <TableHead>Email</TableHead>
-                  <TableHead>Peran RBAC</TableHead>
-                  <TableHead>Status</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {memberships.map((m) => (
-                  <TableRow key={m.id}>
-                    <TableCell className="font-medium">{m.user.name}</TableCell>
-                    <TableCell className="font-mono text-xs">
-                      {m.user.email}
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant="secondary">
-                        {ROLE_LABELS[m.role as UserRole] ?? m.role}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <Badge variant={m.user.isActive ? "default" : "outline"}>
-                        {m.user.isActive ? "Aktif" : "Nonaktif"}
-                      </Badge>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
+        <AdminUsersClient
+          currentUserId={session.userId}
+          orgName={session.orgName}
+          rows={memberships.map((m) => ({
+            membershipId: m.id,
+            userId: m.userId,
+            name: m.user.name,
+            email: m.user.email,
+            role: m.role,
+            isActive: m.user.isActive,
+          }))}
+        />
 
         <Card className="surface-card rounded-2xl overflow-hidden">
           <CardHeader>

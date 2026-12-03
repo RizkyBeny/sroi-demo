@@ -155,27 +155,27 @@ export default async function DashboardPage() {
 
   return (
     <AppShell user={session}>
-      <div className="space-y-6">
+      <div className="space-y-8">
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="space-y-1">
             <h1 className="text-2xl font-semibold tracking-tight">
-              Dashboard Portofolio SROI
+              Ringkasan Portofolio CSR
             </h1>
-            <p className="text-sm text-muted-foreground">
-              Ringkasan eksekutif rasio SROI, distribusi nilai per IDR 1, dan
-              status pemantauan objek CSR.
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              Gambaran umum dampak sosial, nilai manfaat yang dihasilkan, dan
+              kondisi penerima manfaat di lapangan.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <Link href="/surveys">
-              <Button variant="outline" size="sm">
+              <Button variant="outline" size="sm" className="min-h-[40px]">
                 <ClipboardCheck className="size-4 mr-1.5" />
                 Isi / Upload Survei
               </Button>
             </Link>
             <Link href="/programs">
-              <Button size="sm">
+              <Button size="sm" className="min-h-[40px]">
                 Kelola Program
                 <ArrowUpRight className="size-4 ml-1" />
               </Button>
@@ -183,114 +183,123 @@ export default async function DashboardPage() {
           </div>
         </div>
 
-        {/* 4 Concise KPI Cards */}
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Card className="surface-card rounded-2xl">
+        {/* 1. 4 KPI Cards — lega, mudah dipindai */}
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <Card className="surface-card rounded-2xl border-primary/25 flex flex-col justify-between">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardDescription className="text-xs font-medium">
-                Rasio SROI Agregat
+              <CardDescription className="text-[13px] font-medium text-foreground/75">
+                Pengembalian Sosial (SROI)
               </CardDescription>
-              <TrendingUp className="size-4 text-primary" />
+              <div className="size-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
+                <TrendingUp className="size-4" />
+              </div>
             </CardHeader>
-            <CardContent>
+            <CardContent className="space-y-2">
               <div className="flex items-baseline justify-between gap-2">
-                <span className="text-2xl font-bold tabular-nums tracking-tight text-primary">
+                <span className="text-2xl sm:text-3xl font-bold tabular-nums tracking-tight text-primary">
                   {formatSroiRatio(aggregateRatio, aggregateInvestment)}
                 </span>
                 {aggregateInvestment > 0 && (
                   <Badge
                     variant={isWorthIt ? "default" : "destructive"}
-                    className="text-[10px]"
+                    className="text-[11px]"
                   >
-                    {isWorthIt ? "Worth It" : "Evaluasi"}
+                    {isWorthIt ? "Layak" : "Perlu Evaluasi"}
                   </Badge>
                 )}
               </div>
-              <p className="text-xs text-muted-foreground mt-1">
-                Setiap Rp 1 menghasilkan{" "}
+              <p className="text-[13px] text-muted-foreground leading-snug">
+                Setiap Rp1 menghasilkan{" "}
                 <span className="font-medium text-foreground tabular-nums">
                   {formatIDR(aggregateRatio)}
-                </span>
+                </span>{" "}
+                manfaat
               </p>
             </CardContent>
           </Card>
 
-          <Card className="surface-card rounded-2xl">
+          <Card className="surface-card rounded-2xl flex flex-col justify-between">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardDescription className="text-xs font-medium">
-                Total Nilai Sosial (PV)
+              <CardDescription className="text-[13px] font-medium text-foreground/75">
+                Total Manfaat Sosial
               </CardDescription>
-              <CheckCircle2 className="size-4 text-emerald-600" />
+              <div className="size-8 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
+                <CheckCircle2 className="size-4" />
+              </div>
             </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold tabular-nums tracking-tight">
+            <CardContent className="space-y-2">
+              <div className="text-2xl sm:text-3xl font-bold tabular-nums tracking-tight">
                 {formatIDRCompact(aggregateSocialPv)}
               </div>
-              <p className="text-xs text-muted-foreground mt-1 tabular-nums">
-                Dari investasi {formatIDRCompact(aggregateInvestment)}
+              <p className="text-[13px] text-muted-foreground tabular-nums leading-snug">
+                Dari total investasi {formatIDRCompact(aggregateInvestment)}
               </p>
             </CardContent>
           </Card>
 
-          <Card className="surface-card rounded-2xl">
+          <Card className="surface-card rounded-2xl flex flex-col justify-between">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardDescription className="text-xs font-medium">
-                Kesehatan Objek CSR
+              <CardDescription className="text-[13px] font-medium text-foreground/75">
+                Penerima Manfaat
               </CardDescription>
-              <Users className="size-4 text-muted-foreground" />
+              <div className="size-8 rounded-lg bg-muted text-muted-foreground flex items-center justify-center">
+                <Users className="size-4" />
+              </div>
             </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold tabular-nums tracking-tight">
+            <CardContent className="space-y-2">
+              <div className="text-2xl sm:text-3xl font-bold tabular-nums tracking-tight">
                 {formatInteger(totalObjects)}{" "}
-                <span className="text-xs font-normal text-muted-foreground">
-                  objek
+                <span className="text-sm font-normal text-muted-foreground">
+                  anggota
                 </span>
               </div>
-              <p className="text-xs text-muted-foreground mt-1">
+              <p className="text-[13px] text-muted-foreground leading-snug">
                 {atRiskObjects > 0 || attentionObjects > 0
                   ? `${atRiskObjects} berisiko • ${attentionObjects} perlu perhatian`
-                  : "Seluruh objek dalam kondisi baik"}
+                  : "Semua anggota dalam kondisi baik"}
               </p>
             </CardContent>
           </Card>
 
-          <Card className="surface-card rounded-2xl">
+          <Card className="surface-card rounded-2xl flex flex-col justify-between">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardDescription className="text-xs font-medium">
-                Cakupan Survei Terverifikasi
+              <CardDescription className="text-[13px] font-medium text-foreground/75">
+                Survei Terverifikasi
               </CardDescription>
-              <Coins className="size-4 text-muted-foreground" />
+              <div className="size-8 rounded-lg bg-muted text-muted-foreground flex items-center justify-center">
+                <Coins className="size-4" />
+              </div>
             </CardHeader>
-            <CardContent className="space-y-1.5">
-              <div className="flex items-baseline justify-between">
-                <span className="text-2xl font-bold tabular-nums tracking-tight">
+            <CardContent className="space-y-2.5">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-2xl sm:text-3xl font-bold tabular-nums tracking-tight">
                   {coveragePct}%
                 </span>
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  {verifiedSurveys}/{totalObjects} • {submittedSurveys} antre QA
+                <span className="text-[13px] text-muted-foreground tabular-nums">
+                  {verifiedSurveys} dari {totalObjects}
                 </span>
               </div>
-              <Progress value={coveragePct} className="h-1.5" />
+              <Progress value={coveragePct} className="h-2" />
             </CardContent>
           </Card>
         </div>
 
-        {/* Executive Takeaway + Per IDR 1 Breakdown (Compact PDF-inspired strip) */}
-        <div className="grid gap-4 lg:grid-cols-7">
-          <Card className="surface-card rounded-2xl lg:col-span-4">
-            <CardHeader className="pb-3">
+        {/* 2. Ringkasan Eksekutif & Kontribusi per Kelompok */}
+        <div className="grid gap-6 lg:grid-cols-12">
+          <Card className="surface-card rounded-2xl lg:col-span-7 flex flex-col">
+            <CardHeader className="pb-2">
               <CardTitle className="text-base">
-                Nilai Sosial per IDR 1 Investasi
+                Manfaat Sosial per Kelompok Penerima
               </CardTitle>
-              <CardDescription>
-                Kontribusi nilai sosial per Rupiah investasi berdasarkan
-                kelompok pemangku kepentingan
+              <CardDescription className="text-[13px]">
+                Nilai manfaat yang tercipta untuk setiap Rp1 investasi pada
+                masing-masing kelompok
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-3">
+            <CardContent className="pt-3 space-y-5 flex-1">
               {stakeholderLines.length === 0 ? (
-                <p className="text-sm text-muted-foreground py-6 text-center">
-                  Belum ada data terverifikasi.
+                <p className="text-sm text-muted-foreground py-8 text-center">
+                  Belum ada data survei yang terverifikasi.
                 </p>
               ) : (
                 stakeholderLines.map((l) => {
@@ -299,20 +308,21 @@ export default async function DashboardPage() {
                     Math.round((Math.abs(l.valuePerIdr1) / maxPerIdr1) * 100)
                   );
                   return (
-                    <div key={l.name} className="space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-medium">{l.name}</span>
-                        <span className="tabular-nums text-muted-foreground">
-                          <strong className="text-foreground">
-                            IDR {l.valuePerIdr1.toFixed(2).replace(".", ",")}
-                          </strong>{" "}
-                          / IDR 1 • Rasio{" "}
-                          <span className="text-primary font-semibold">
-                            {formatSroiRatio(l.sroiRatio, l.investment)}
-                          </span>
+                    <div key={l.name} className="space-y-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-sm font-medium text-foreground">
+                          {l.name}
                         </span>
+                        <div className="flex items-center gap-2 text-[13px] tabular-nums shrink-0">
+                          <span className="font-semibold text-foreground">
+                            {formatIDR(l.valuePerIdr1)} / Rp1
+                          </span>
+                          <Badge variant="secondary" className="text-xs">
+                            {formatSroiRatio(l.sroiRatio, l.investment)}
+                          </Badge>
+                        </div>
                       </div>
-                      <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                      <div className="h-2.5 w-full rounded-full bg-muted overflow-hidden">
                         <div
                           className="h-full rounded-full bg-primary"
                           style={{ width: `${pct}%` }}
@@ -325,44 +335,92 @@ export default async function DashboardPage() {
             </CardContent>
           </Card>
 
-          <Card className="surface-card rounded-2xl lg:col-span-3">
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base flex items-center gap-2">
-                <Sparkles className="size-4 text-primary" />
-                Ringkasan Eksekutif
-              </CardTitle>
-              <CardDescription>
-                Intisari kelayakan &amp; pendorong nilai utama portofolio
+          <Card className="surface-card rounded-2xl lg:col-span-5 flex flex-col">
+            <CardHeader className="pb-2">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Sparkles className="size-4 text-primary" />
+                  Intisari &amp; Tindak Lanjut
+                </CardTitle>
+                {alerts.length > 0 && (
+                  <Badge variant="destructive" className="text-[11px]">
+                    {alerts.length} perlu dicek
+                  </Badge>
+                )}
+              </div>
+              <CardDescription className="text-[13px]">
+                Kesimpulan singkat portofolio &amp; hal yang perlu ditinjau
               </CardDescription>
             </CardHeader>
-            <CardContent className="space-y-3 text-sm">
-              <p className="text-muted-foreground leading-relaxed">
-                Setiap <strong className="text-foreground">IDR 1</strong>{" "}
-                investasi CSR menghasilkan{" "}
-                <strong className="text-primary tabular-nums">
-                  IDR {aggregateRatio.toFixed(2).replace(".", ",")}
-                </strong>{" "}
-                nilai sosial bersih.
-                {stakeholderLines[0] && (
-                  <>
-                    {" "}
-                    Pendorong nilai terbesar berasal dari{" "}
-                    <strong className="text-foreground">
-                      {stakeholderLines[0].name}
-                    </strong>{" "}
-                    ({formatIDRCompact(stakeholderLines[0].socialValuePv)}).
-                  </>
+            <CardContent className="pt-3 space-y-5 flex-1 flex flex-col justify-between">
+              <div className="space-y-4">
+                <p className="text-[15px] text-muted-foreground leading-7">
+                  Setiap <strong className="text-foreground">Rp1</strong>{" "}
+                  investasi CSR menghasilkan{" "}
+                  <strong className="text-primary tabular-nums">
+                    {formatIDR(aggregateRatio)}
+                  </strong>{" "}
+                  nilai manfaat sosial.
+                  {stakeholderLines[0] && (
+                    <>
+                      {" "}
+                      Kontribusi terbesar datang dari{" "}
+                      <strong className="text-foreground">
+                        {stakeholderLines[0].name}
+                      </strong>{" "}
+                      ({formatIDRCompact(stakeholderLines[0].socialValuePv)}).
+                    </>
+                  )}
+                </p>
+
+                {alerts.length > 0 && (
+                  <div className="space-y-2.5 pt-3 border-t border-border/60">
+                    <p className="text-xs font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-300 flex items-center gap-1.5">
+                      <AlertTriangle className="size-3.5" />
+                      Perlu Perhatian
+                    </p>
+                    <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                      {alerts.slice(0, 4).map((al) => {
+                        const targetHref =
+                          al.code === "QA_FLAG_OPEN"
+                            ? al.csrObjectId
+                              ? `/objects/${al.csrObjectId}`
+                              : "/surveys/review"
+                            : al.csrObjectId
+                            ? `/objects/${al.csrObjectId}`
+                            : `/programs/${al.programId}?tab=monitoring`;
+                        return (
+                          <Link
+                            key={al.id}
+                            href={targetHref}
+                            className="flex items-center justify-between gap-3 rounded-xl border border-border bg-muted/30 px-3.5 py-2.5 hover:border-primary/40 hover:bg-muted/60 transition-colors group"
+                          >
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="text-[13px] font-medium truncate group-hover:text-primary">
+                                {al.title}
+                              </div>
+                              <div className="text-xs text-muted-foreground truncate">
+                                {al.message}
+                              </div>
+                            </div>
+                            <ArrowUpRight className="size-4 shrink-0 text-primary" />
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  </div>
                 )}
-              </p>
-              <div className="flex flex-wrap gap-2 pt-1">
+              </div>
+
+              <div className="flex flex-wrap gap-2.5 pt-3 border-t border-border/60">
                 <Link href="/reports">
-                  <Button variant="outline" size="xs">
+                  <Button variant="outline" size="sm" className="min-h-[38px]">
                     Lihat Laporan PDF
                   </Button>
                 </Link>
                 {submittedSurveys > 0 && (
                   <Link href="/surveys/review">
-                    <Button variant="secondary" size="xs">
+                    <Button variant="secondary" size="sm" className="min-h-[38px]">
                       Review {submittedSurveys} Survei QA
                     </Button>
                   </Link>
@@ -372,7 +430,7 @@ export default async function DashboardPage() {
           </Card>
         </div>
 
-        {/* Charts */}
+        {/* 3. Grafik */}
         <DashboardCharts
           stakeholderData={stakeholderLines}
           pillarData={Object.entries(pillarMap).map(([pillar, valuePv]) => ({
@@ -381,170 +439,97 @@ export default async function DashboardPage() {
           }))}
         />
 
-        {/* Programs Table + Alerts */}
-        <div className="grid gap-4 lg:grid-cols-7">
-          <Card className="surface-card rounded-2xl lg:col-span-4">
-            <CardHeader className="flex flex-row items-center justify-between">
-              <div>
-                <CardTitle className="text-base">Portofolio Program</CardTitle>
-                <CardDescription>
-                  Rasio SROI terkini &amp; tingkat kredibilitas per program
-                </CardDescription>
-              </div>
-              <Link href="/programs">
-                <Button variant="ghost" size="sm">
-                  Lihat semua
-                </Button>
-              </Link>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Program</TableHead>
-                    <TableHead className="text-right">Objek</TableHead>
-                    <TableHead className="text-right">Rasio SROI</TableHead>
-                    <TableHead>Kredibilitas</TableHead>
-                    <TableHead className="text-right">Aksi</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {programs.map((p) => {
-                    const latest = p.sroiResults[0];
-                    return (
-                      <TableRow key={p.id}>
-                        <TableCell>
-                          <Link
-                            href={`/programs/${p.id}`}
-                            className="font-medium hover:text-primary hover:underline"
-                          >
-                            {p.name}
-                          </Link>
-                          <div className="text-xs text-muted-foreground">
-                            {p.region}
-                          </div>
-                        </TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {p._count.csrObjects}
-                        </TableCell>
-                        <TableCell className="text-right font-semibold tabular-nums text-primary">
-                          {latest
-                            ? formatSroiRatio(
-                                latest.sroiRatio,
-                                latest.totalInvestment
-                              )
-                            : "Belum dihitung"}
-                        </TableCell>
-                        <TableCell>
-                          {latest ? (
-                            <Badge
-                              variant={
-                                latest.credibilityLevel === "TINGGI"
-                                  ? "default"
-                                  : "secondary"
-                              }
-                            >
-                              {latest.credibilityLevel} ({latest.credibilityScore})
-                            </Badge>
-                          ) : (
-                            <Badge variant="outline">—</Badge>
-                          )}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex items-center justify-end gap-1">
-                            <Link href={`/programs/${p.id}/monitoring`}>
-                              <Button variant="ghost" size="xs">
-                                Monitoring
-                              </Button>
-                            </Link>
-                            <Link href={`/programs/${p.id}`}>
-                              <Button variant="outline" size="xs">
-                                Detail
-                              </Button>
-                            </Link>
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-
-          <Card className="surface-card rounded-2xl lg:col-span-3">
-            <CardHeader className="flex flex-row items-start justify-between gap-2">
-              <div>
-                <CardTitle className="text-base flex items-center gap-2">
-                  <AlertTriangle className="size-4 text-amber-500" />
-                  Peringatan &amp; Kualitas Data
-                </CardTitle>
-                <CardDescription>
-                  Klik peringatan untuk langsung menindaklanjuti objek atau QA
-                </CardDescription>
-              </div>
-              {submittedSurveys > 0 && (
-                <Link href="/surveys/review">
-                  <Button variant="ghost" size="xs">
-                    Antrean QA
-                    <ArrowUpRight className="size-3.5 ml-1" />
-                  </Button>
-                </Link>
-              )}
-            </CardHeader>
-            <CardContent className="space-y-2.5">
-              {alerts.length === 0 ? (
-                <p className="text-sm text-muted-foreground py-6 text-center">
-                  Tidak ada peringatan aktif. Semua objek dalam kondisi baik.
-                </p>
-              ) : (
-                alerts.map((al) => {
-                  const targetHref =
-                    al.code === "QA_FLAG_OPEN"
-                      ? al.csrObjectId
-                        ? `/objects/${al.csrObjectId}`
-                        : "/surveys/review"
-                      : al.csrObjectId
-                      ? `/objects/${al.csrObjectId}`
-                      : `/programs/${al.programId}/monitoring`;
-                  const actionLabel =
-                    al.code === "QA_FLAG_OPEN"
-                      ? "Tinjau & Verifikasi QA"
-                      : "Lihat & Tindak Lanjuti Objek";
-
+        {/* 4. Daftar Program CSR */}
+        <Card className="surface-card rounded-2xl overflow-hidden">
+          <CardHeader className="flex flex-row items-center justify-between pb-4">
+            <div>
+              <CardTitle className="text-base">Daftar Program CSR</CardTitle>
+              <CardDescription className="text-[13px]">
+                Rasio SROI terbaru dan tingkat kredibilitas data setiap program
+              </CardDescription>
+            </div>
+            <Link href="/programs">
+              <Button variant="ghost" size="sm">
+                Lihat semua
+                <ArrowUpRight className="size-3.5 ml-1" />
+              </Button>
+            </Link>
+          </CardHeader>
+          <CardContent className="p-0">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Program</TableHead>
+                  <TableHead>Wilayah</TableHead>
+                  <TableHead className="text-right">Anggota</TableHead>
+                  <TableHead className="text-right">Rasio SROI</TableHead>
+                  <TableHead>Kredibilitas</TableHead>
+                  <TableHead className="text-right">Aksi</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {programs.map((p) => {
+                  const latest = p.sroiResults[0];
                   return (
-                    <Link
-                      key={al.id}
-                      href={targetHref}
-                      className="block rounded-xl border border-border bg-muted/30 p-3 space-y-1.5 hover:border-primary/40 hover:bg-muted/60 transition-[border-color,background-color] duration-150 group"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs font-semibold group-hover:text-primary transition-colors">
-                          {al.title}
-                        </span>
-                        <Badge
-                          variant={
-                            al.severity === "HIGH" ? "destructive" : "secondary"
-                          }
-                          className="text-[10px] shrink-0"
+                    <TableRow key={p.id}>
+                      <TableCell className="py-3.5">
+                        <Link
+                          href={`/programs/${p.id}`}
+                          className="text-sm font-medium hover:text-primary hover:underline"
                         >
-                          {al.severity}
-                        </Badge>
-                      </div>
-                      <p className="text-xs text-muted-foreground">
-                        {al.message}
-                      </p>
-                      <div className="flex items-center justify-between pt-0.5 text-[11px] font-medium text-primary">
-                        <span>{actionLabel}</span>
-                        <ArrowUpRight className="size-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-                      </div>
-                    </Link>
+                          {p.name}
+                        </Link>
+                      </TableCell>
+                      <TableCell className="text-[13px] text-muted-foreground py-3.5">
+                        {p.region}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums text-sm py-3.5">
+                        {p._count.csrObjects}
+                      </TableCell>
+                      <TableCell className="text-right font-semibold tabular-nums text-primary text-sm py-3.5">
+                        {latest
+                          ? formatSroiRatio(
+                              latest.sroiRatio,
+                              latest.totalInvestment
+                            )
+                          : "Belum dihitung"}
+                      </TableCell>
+                      <TableCell className="py-3.5">
+                        {latest ? (
+                          <Badge
+                            variant={
+                              latest.credibilityLevel === "TINGGI"
+                                ? "default"
+                                : "secondary"
+                            }
+                          >
+                            {latest.credibilityLevel} ({latest.credibilityScore})
+                          </Badge>
+                        ) : (
+                          <Badge variant="outline">—</Badge>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right py-3.5">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <Link href={`/programs/${p.id}?tab=monitoring`}>
+                            <Button variant="ghost" size="xs">
+                              Monitoring
+                            </Button>
+                          </Link>
+                          <Link href={`/programs/${p.id}`}>
+                            <Button variant="outline" size="xs">
+                              Detail
+                            </Button>
+                          </Link>
+                        </div>
+                      </TableCell>
+                    </TableRow>
                   );
-                })
-              )}
-            </CardContent>
-          </Card>
-        </div>
+                })}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
       </div>
     </AppShell>
   );

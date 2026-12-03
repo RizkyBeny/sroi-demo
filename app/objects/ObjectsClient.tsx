@@ -5,18 +5,15 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import * as XLSX from "xlsx";
 import {
-  Plus,
   Search,
   Upload,
   Eye,
   FileSpreadsheet,
   Download,
+  UserPlus,
 } from "lucide-react";
 import { toast } from "sonner";
-import {
-  bulkImportObjectsAction,
-  createCsrObjectAction,
-} from "@/app/actions/object";
+import { bulkImportObjectsAction } from "@/app/actions/object";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
@@ -97,22 +94,6 @@ export function ObjectsClient({
   const [typeFilter, setTypeFilter] = React.useState("ALL");
   const [statusFilter, setStatusFilter] = React.useState("ALL");
 
-  // Create Dialog state
-  const [createOpen, setCreateOpen] = React.useState(false);
-  const [saving, setSaving] = React.useState(false);
-  const [formState, setFormState] = React.useState({
-    objectTypeId: objectTypes[0]?.id ?? "",
-    programId: programs[0]?.id ?? "",
-    respondentCode: "",
-    name: "",
-    groupName: "",
-    village: "",
-    district: "",
-    regency: "",
-    phone: "",
-    aidValue: "3000000",
-  });
-
   // Bulk Import Dialog state
   const [importOpen, setImportOpen] = React.useState(false);
   const [importTypeId, setImportTypeId] = React.useState(
@@ -145,27 +126,6 @@ export function ObjectsClient({
     const matchesStatus = statusFilter === "ALL" || o.status === statusFilter;
     return matchesSearch && matchesType && matchesStatus;
   });
-
-  async function handleCreate(e: React.FormEvent) {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      const res = await createCsrObjectAction({
-        ...formState,
-        aidValue: Number(formState.aidValue),
-      });
-      if (!res.ok) {
-        toast.error(res.error);
-        return;
-      }
-      toast.success("Objek CSR berhasil ditambahkan");
-      setCreateOpen(false);
-      setFormState((s) => ({ ...s, respondentCode: "", name: "" }));
-      router.refresh();
-    } finally {
-      setSaving(false);
-    }
-  }
 
   function handleDownloadTemplate() {
     const ws = XLSX.utils.json_to_sheet([
@@ -281,7 +241,13 @@ export function ObjectsClient({
         </div>
 
         {canWrite && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Link href="/objects/register">
+              <Button size="sm">
+                <UserPlus className="size-4 mr-1.5" />
+                Daftarkan Petani / Pedagang
+              </Button>
+            </Link>
             <Dialog open={importOpen} onOpenChange={setImportOpen}>
               <DialogTrigger
                 render={
@@ -338,7 +304,7 @@ export function ObjectsClient({
                         </SelectContent>
                       </Select>
                     </div>
-                    <div className="space-y-1.5">
+                    <div className="space-y-1.5 min-w-0">
                       <Label>Program</Label>
                       <Select
                         value={importProgramId}
@@ -432,170 +398,6 @@ export function ObjectsClient({
                         } Baris Valid`}
                   </Button>
                 </DialogFooter>
-              </DialogContent>
-            </Dialog>
-
-            <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-              <DialogTrigger
-                render={
-                  <Button size="sm">
-                    <Plus className="size-4 mr-1.5" />
-                    Tambah Objek
-                  </Button>
-                }
-              />
-              <DialogContent className="sm:max-w-lg">
-                <DialogHeader>
-                  <DialogTitle>Tambah Objek CSR</DialogTitle>
-                  <DialogDescription>
-                    Daftarkan penerima manfaat baru (petani, pedagang, atau
-                    kelompok).
-                  </DialogDescription>
-                </DialogHeader>
-                <form onSubmit={handleCreate} className="space-y-3">
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <Label>Tipe Objek</Label>
-                      <Select
-                        value={formState.objectTypeId}
-                        onValueChange={(v) =>
-                          setFormState((s) => ({ ...s, objectTypeId: v }))
-                        }
-                      >
-                        <SelectTrigger>
-                          <SelectValue>
-                            {objectTypes.find(
-                              (t) => t.id === formState.objectTypeId
-                            )?.name ?? "Pilih Tipe"}
-                          </SelectValue>
-                        </SelectTrigger>
-                        <SelectContent>
-                          {objectTypes.map((t) => (
-                            <SelectItem key={t.id} value={t.id}>
-                              {t.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label>Program</Label>
-                      <Select
-                        value={formState.programId}
-                        onValueChange={(v) =>
-                          setFormState((s) => ({ ...s, programId: v }))
-                        }
-                      >
-                        <SelectTrigger>
-                          <SelectValue>
-                            {programs.find((p) => p.id === formState.programId)
-                              ?.name ?? "Pilih Program"}
-                          </SelectValue>
-                        </SelectTrigger>
-                        <SelectContent>
-                          {programs.map((p) => (
-                            <SelectItem key={p.id} value={p.id}>
-                              {p.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="obj-code">No. Responden</Label>
-                      <Input
-                        id="obj-code"
-                        required
-                        placeholder="PTN-005"
-                        value={formState.respondentCode}
-                        onChange={(e) =>
-                          setFormState((s) => ({
-                            ...s,
-                            respondentCode: e.target.value,
-                          }))
-                        }
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="obj-name">Nama Lengkap / Usaha</Label>
-                      <Input
-                        id="obj-name"
-                        required
-                        placeholder="Nama penerima manfaat"
-                        value={formState.name}
-                        onChange={(e) =>
-                          setFormState((s) => ({ ...s, name: e.target.value }))
-                        }
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="obj-group">Kelompok Tani / Mitra</Label>
-                      <Input
-                        id="obj-group"
-                        value={formState.groupName}
-                        onChange={(e) =>
-                          setFormState((s) => ({
-                            ...s,
-                            groupName: e.target.value,
-                          }))
-                        }
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="obj-aid">Nilai Bantuan (IDR)</Label>
-                      <Input
-                        id="obj-aid"
-                        type="number"
-                        min={0}
-                        value={formState.aidValue}
-                        onChange={(e) =>
-                          setFormState((s) => ({
-                            ...s,
-                            aidValue: e.target.value,
-                          }))
-                        }
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="obj-village">Desa</Label>
-                      <Input
-                        id="obj-village"
-                        value={formState.village}
-                        onChange={(e) =>
-                          setFormState((s) => ({
-                            ...s,
-                            village: e.target.value,
-                          }))
-                        }
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <Label htmlFor="obj-regency">Kabupaten/Kota</Label>
-                      <Input
-                        id="obj-regency"
-                        value={formState.regency}
-                        onChange={(e) =>
-                          setFormState((s) => ({
-                            ...s,
-                            regency: e.target.value,
-                          }))
-                        }
-                      />
-                    </div>
-                  </div>
-                  <DialogFooter>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setCreateOpen(false)}
-                    >
-                      Batal
-                    </Button>
-                    <Button type="submit" disabled={saving}>
-                      {saving ? "Menyimpan..." : "Simpan Objek"}
-                    </Button>
-                  </DialogFooter>
-                </form>
               </DialogContent>
             </Dialog>
           </div>

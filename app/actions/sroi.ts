@@ -8,7 +8,10 @@ import { assertPermission } from "@/app/lib/acl";
 import { recordAuditLog } from "@/app/lib/auditLog";
 import { recalculateProgramSroi } from "@/app/lib/recalculateSroi";
 
-export async function recalculateProgramSroiAction(programId: string) {
+export async function recalculateProgramSroiAction(
+  programId: string,
+  waveId?: string
+) {
   const session = await requireSession();
   assertPermission(session, "sroi:calculate");
 
@@ -17,7 +20,7 @@ export async function recalculateProgramSroiAction(programId: string) {
   });
   if (!program) return { ok: false, error: "Program tidak ditemukan" };
 
-  const result = await recalculateProgramSroi(program.id);
+  const result = await recalculateProgramSroi(program.id, waveId || undefined);
   revalidatePath(`/programs/${program.id}`);
   revalidatePath("/dashboard");
   return {

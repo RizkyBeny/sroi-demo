@@ -2,6 +2,8 @@ import { prisma } from "@/app/lib/prisma";
 import { requireSession } from "@/app/lib/auth";
 import { hasPermission } from "@/app/lib/acl";
 import { AppShell } from "@/app/components/AppShell";
+import { PartnerMap } from "@/app/programs/PartnerMap";
+import { buildRegionClusters } from "@/lib/regionCoordinates";
 import { ObjectsClient, type CsrObjectRow } from "./ObjectsClient";
 
 export default async function ObjectsPage() {
@@ -11,7 +13,11 @@ export default async function ObjectsPage() {
   const [objects, objectTypes, programs] = await Promise.all([
     prisma.csrObject.findMany({
       where: { orgId: session.orgId, isArchived: false },
-      include: { objectType: true },
+      include: {
+        objectType: true,
+        programs: { include: { program: { select: { name: true } } } },
+        alerts: { where: { isResolved: false }, select: { id: true } },
+      },
       orderBy: { respondentCode: "asc" },
     }),
     prisma.objectType.findMany({
@@ -39,6 +45,8 @@ export default async function ObjectsPage() {
     isAnonymized: o.isAnonymized,
   }));
 
+  const clusters = buildRegionClusters(objects);
+
   return (
     <AppShell user={session}>
       <div className="space-y-6">
@@ -51,6 +59,8 @@ export default async function ObjectsPage() {
             program.
           </p>
         </div>
+
+        <PartnerMap clusters={clusters} />
 
         <ObjectsClient
           objects={rows}
