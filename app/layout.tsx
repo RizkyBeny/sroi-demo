@@ -33,7 +33,10 @@ export default function RootLayout({
       suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full bg-background text-foreground flex flex-col">
+      <body
+        suppressHydrationWarning
+        className="min-h-full bg-background text-foreground flex flex-col"
+      >
         <ThemeProvider
           attribute="class"
           defaultTheme="light"

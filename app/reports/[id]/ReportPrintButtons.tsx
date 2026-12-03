@@ -2,13 +2,16 @@
 
 import * as React from "react";
 import * as XLSX from "xlsx";
-import { Printer, FileSpreadsheet } from "lucide-react";
+import { Printer, FileSpreadsheet, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 export function ReportPrintButtons({
+  reportId,
   title,
   lines,
+  isPrintMode = false,
 }: {
+  reportId: string;
   title: string;
   lines: Array<{
     stakeholderName: string;
@@ -18,6 +21,7 @@ export function ReportPrintButtons({
     valuePerIdr1: number;
     impactSummary: string | null;
   }>;
+  isPrintMode?: boolean;
 }) {
   function handleExportExcel() {
     const ws = XLSX.utils.json_to_sheet(
@@ -39,11 +43,27 @@ export function ReportPrintButtons({
   }
 
   return (
-    <div className="no-print flex items-center gap-2">
+    <div className="no-print flex flex-wrap items-center gap-2">
       <Button variant="outline" size="sm" onClick={handleExportExcel}>
         <FileSpreadsheet className="size-4 mr-1.5" />
         Ekspor Excel
       </Button>
+      {!isPrintMode && (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() =>
+            window.open(
+              `/reports/${reportId}/print`,
+              "_blank",
+              "noopener,noreferrer"
+            )
+          }
+        >
+          <ExternalLink className="size-4 mr-1.5" />
+          Buka Tab Cetak
+        </Button>
+      )}
       <Button size="sm" onClick={() => window.print()}>
         <Printer className="size-4 mr-1.5" />
         Cetak / Simpan PDF

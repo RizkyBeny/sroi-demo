@@ -414,7 +414,12 @@ export default async function DashboardPage() {
                     return (
                       <TableRow key={p.id}>
                         <TableCell>
-                          <div className="font-medium">{p.name}</div>
+                          <Link
+                            href={`/programs/${p.id}`}
+                            className="font-medium hover:text-primary hover:underline"
+                          >
+                            {p.name}
+                          </Link>
                           <div className="text-xs text-muted-foreground">
                             {p.region}
                           </div>
@@ -446,11 +451,18 @@ export default async function DashboardPage() {
                           )}
                         </TableCell>
                         <TableCell className="text-right">
-                          <Link href={`/programs/${p.id}`}>
-                            <Button variant="ghost" size="sm">
-                              Detail
-                            </Button>
-                          </Link>
+                          <div className="flex items-center justify-end gap-1">
+                            <Link href={`/programs/${p.id}/monitoring`}>
+                              <Button variant="ghost" size="xs">
+                                Monitoring
+                              </Button>
+                            </Link>
+                            <Link href={`/programs/${p.id}`}>
+                              <Button variant="outline" size="xs">
+                                Detail
+                              </Button>
+                            </Link>
+                          </div>
                         </TableCell>
                       </TableRow>
                     );
@@ -461,42 +473,74 @@ export default async function DashboardPage() {
           </Card>
 
           <Card className="surface-card rounded-2xl lg:col-span-3">
-            <CardHeader>
-              <CardTitle className="text-base flex items-center gap-2">
-                <AlertTriangle className="size-4 text-amber-500" />
-                Peringatan &amp; Kualitas Data
-              </CardTitle>
-              <CardDescription>
-                Alert otomatis dari pemantauan objek &amp; antrean QA
-              </CardDescription>
+            <CardHeader className="flex flex-row items-start justify-between gap-2">
+              <div>
+                <CardTitle className="text-base flex items-center gap-2">
+                  <AlertTriangle className="size-4 text-amber-500" />
+                  Peringatan &amp; Kualitas Data
+                </CardTitle>
+                <CardDescription>
+                  Klik peringatan untuk langsung menindaklanjuti objek atau QA
+                </CardDescription>
+              </div>
+              {submittedSurveys > 0 && (
+                <Link href="/surveys/review">
+                  <Button variant="ghost" size="xs">
+                    Antrean QA
+                    <ArrowUpRight className="size-3.5 ml-1" />
+                  </Button>
+                </Link>
+              )}
             </CardHeader>
-            <CardContent className="space-y-3">
+            <CardContent className="space-y-2.5">
               {alerts.length === 0 ? (
                 <p className="text-sm text-muted-foreground py-6 text-center">
                   Tidak ada peringatan aktif. Semua objek dalam kondisi baik.
                 </p>
               ) : (
-                alerts.map((al) => (
-                  <div
-                    key={al.id}
-                    className="rounded-xl border border-border bg-muted/30 p-3 space-y-1"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold">{al.title}</span>
-                      <Badge
-                        variant={
-                          al.severity === "HIGH" ? "destructive" : "secondary"
-                        }
-                        className="text-[10px]"
-                      >
-                        {al.severity}
-                      </Badge>
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      {al.message}
-                    </p>
-                  </div>
-                ))
+                alerts.map((al) => {
+                  const targetHref =
+                    al.code === "QA_FLAG_OPEN"
+                      ? al.csrObjectId
+                        ? `/objects/${al.csrObjectId}`
+                        : "/surveys/review"
+                      : al.csrObjectId
+                      ? `/objects/${al.csrObjectId}`
+                      : `/programs/${al.programId}/monitoring`;
+                  const actionLabel =
+                    al.code === "QA_FLAG_OPEN"
+                      ? "Tinjau & Verifikasi QA"
+                      : "Lihat & Tindak Lanjuti Objek";
+
+                  return (
+                    <Link
+                      key={al.id}
+                      href={targetHref}
+                      className="block rounded-xl border border-border bg-muted/30 p-3 space-y-1.5 hover:border-primary/40 hover:bg-muted/60 transition-[border-color,background-color] duration-150 group"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold group-hover:text-primary transition-colors">
+                          {al.title}
+                        </span>
+                        <Badge
+                          variant={
+                            al.severity === "HIGH" ? "destructive" : "secondary"
+                          }
+                          className="text-[10px] shrink-0"
+                        >
+                          {al.severity}
+                        </Badge>
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {al.message}
+                      </p>
+                      <div className="flex items-center justify-between pt-0.5 text-[11px] font-medium text-primary">
+                        <span>{actionLabel}</span>
+                        <ArrowUpRight className="size-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                      </div>
+                    </Link>
+                  );
+                })
               )}
             </CardContent>
           </Card>

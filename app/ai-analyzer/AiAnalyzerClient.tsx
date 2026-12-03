@@ -10,8 +10,12 @@ import {
   Clock,
   X,
   ArrowRight,
+  CheckCircle2,
+  Circle,
+  Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -23,12 +27,41 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Progress } from "@/components/ui/progress";
 import { Textarea } from "@/components/ui/textarea";
 import { formatDateTimeID, formatSroiRatio } from "@/lib/formatters";
 import {
   AI_ANALYZER_STORAGE_KEY,
   type SavedAiAnalysis,
 } from "./components/AiReportDocument";
+
+const PIPELINE_STAGES = [
+  {
+    key: "extracting",
+    title: "Ekstraksi Dokumen Survei",
+    desc: "Membaca sheet Excel/CSV, tabel Word, atau teks PDF",
+  },
+  {
+    key: "formulating",
+    title: "Prompt A — SROI Formulator",
+    desc: "Memetakan stakeholder, outcome, proxy & faktor koreksi",
+  },
+  {
+    key: "calculating",
+    title: "Mesin Hitung Deterministik",
+    desc: "Mengunci PV Manfaat, Investasi, Rasio SROI & Sensitivitas 3,5%",
+  },
+  {
+    key: "writing",
+    title: "Prompt B — Report Writer",
+    desc: "Menyusun narasi resmi 13 bagian laporan SROI",
+  },
+  {
+    key: "guardrails",
+    title: "Server Guardrails",
+    desc: "Number-Diff Checker & verifikasi gerbang proxy",
+  },
+];
 
 export function AiAnalyzerClient() {
   const router = useRouter();
@@ -40,6 +73,13 @@ export function AiAnalyzerClient() {
   const [notes, setNotes] = React.useState("");
 
   const [analyzing, setAnalyzing] = React.useState(false);
+  const [progressState, setProgressState] = React.useState<{
+    stage: string;
+    percent: number;
+    label: string;
+  }>({ stage: "extracting", percent: 0, label: "" });
+  const [elapsedSec, setElapsedSec] = React.useState(0);
+
   const [history, setHistory] = React.useState<SavedAiAnalysis[]>([]);
 
   React.useEffect(() => {
@@ -52,6 +92,17 @@ export function AiAnalyzerClient() {
       // ignore storage errors
     }
   }, []);
+
+  React.useEffect(() => {
+    if (!analyzing) {
+      setElapsedSec(0);
+      return;
+    }
+    const timer = setInterval(() => {
+      setElapsedSec((s) => s + 1);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [analyzing]);
 
   function saveToHistory(entry: SavedAiAnalysis) {
     const next = [entry, ...history].slice(0, 10);
@@ -88,6 +139,12 @@ export function AiAnalyzerClient() {
     }
 
     setAnalyzing(true);
+    setProgressState({
+      stage: "extracting",
+      percent: 10,
+      label: "Mengunggah dan menyiapkan dokumen...",
+    });
+
     try {
       const fd = new FormData();
       for (const f of files) {
@@ -105,9 +162,50 @@ export function AiAnalyzerClient() {
         method: "POST",
         body: fd,
       });
-      const data = await res.json();
-      if (!res.ok) {
-        toast.error(data.error || "Gagal menganalisis dokumen.");
+
+      if (!res.ok || !res.body) {
+        const errData = await res.json().catch(() => ({}));
+        toast.error(errData.error || "Gagal menganalisis dokumen.");
+        return;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let finalAnalysis: SavedAiAnalysis["analysis"] | null = null;
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const evt = JSON.parse(line);
+          if (evt.type === "progress") {
+            setProgressState({
+              stage: evt.stage,
+              percent: evt.percent,
+              label: evt.label,
+            });
+          } else if (evt.type === "error") {
+            toast.error(evt.error || "Gagal menganalisis dokumen.");
+            return;
+          } else if (evt.type === "done" && evt.analysis) {
+            finalAnalysis = evt.analysis;
+            setProgressState({
+              stage: "guardrails",
+              percent: 100,
+              label: "Selesai! Membuka laporan SROI...",
+            });
+          }
+        }
+      }
+
+      if (!finalAnalysis) {
+        toast.error("Stream selesai tanpa hasil analisis.");
         return;
       }
 
@@ -116,10 +214,10 @@ export function AiAnalyzerClient() {
         id,
         createdAt: new Date().toISOString(),
         fileNames: files.map((f) => f.name),
-        analysis: data.analysis,
+        analysis: finalAnalysis,
       };
       saveToHistory(entry);
-      toast.success("Analisis SROI selesai! Membuka halaman laporan...");
+      toast.success("Analisis SROI selesai!");
       router.push(`/ai-analyzer/report/${id}`);
     } catch {
       toast.error("Terjadi kesalahan jaringan saat menghubungi AI.");
@@ -128,143 +226,210 @@ export function AiAnalyzerClient() {
     }
   }
 
+  const activeStageIdx = PIPELINE_STAGES.findIndex(
+    (s) => s.key === progressState.stage
+  );
+
   return (
     <div className="grid gap-4 lg:grid-cols-3">
-      <Card className="surface-card rounded-2xl lg:col-span-2">
-        <CardHeader>
-          <CardTitle className="text-base flex items-center gap-2">
-            <Sparkles className="size-4 text-primary" />
-            Unggah Dokumen Survei (Pipeline 2-Tahap + Mesin Deterministik)
-          </CardTitle>
-          <CardDescription>
-            Mendukung multi-file <strong>.xlsx, .csv, .docx, .pdf</strong>.
-            Prompt A memformulasi komponen, mesin kode mengunci angka SROI, dan
-            Prompt B menyusun laporan 13 bagian di halaman terpisah.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="rounded-xl border border-dashed border-border bg-muted/20 p-4 space-y-2.5">
-              <Label
-                htmlFor="ai-files"
-                className="text-xs font-medium flex items-center gap-1.5"
-              >
-                <Upload className="size-4 text-primary" />
-                Pilih Dokumen Survei (bisa lebih dari satu file)
-              </Label>
-              <Input
-                id="ai-files"
-                type="file"
-                multiple
-                accept=".xlsx,.xls,.csv,.docx,.pdf"
-                onChange={handleFileAdd}
-                disabled={analyzing}
-              />
-              {files.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {files.map((f, idx) => (
-                    <Badge
-                      key={`${f.name}-${idx}`}
-                      variant="secondary"
-                      className="gap-1 pr-1"
-                    >
-                      <FileText className="size-3" />
-                      <span className="max-w-[180px] truncate">{f.name}</span>
-                      <button
-                        type="button"
-                        aria-label={`Hapus ${f.name}`}
-                        onClick={() =>
-                          setFiles((prev) => prev.filter((_, i) => i !== idx))
-                        }
-                        className="ml-1 rounded-full hover:bg-muted p-0.5"
-                      >
-                        <X className="size-3" />
-                      </button>
-                    </Badge>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label htmlFor="ai-prog">Nama Program (Opsional)</Label>
-                <Input
-                  id="ai-prog"
-                  placeholder="mis. Pemberdayaan Petani Kopi Garut"
-                  value={programName}
-                  onChange={(e) => setProgramName(e.target.value)}
-                />
+      <div className="lg:col-span-2 space-y-4">
+        {/* Live Progress Card when Analyzing */}
+        {analyzing && (
+          <Card className="surface-card rounded-2xl border-primary/30 bg-primary/[0.03]">
+            <CardHeader className="pb-3">
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle className="text-base flex items-center gap-2 text-primary">
+                  <Loader2 className="size-4 animate-spin" />
+                  Sedang Menganalisis Dokumen SROI...
+                </CardTitle>
+                <Badge variant="secondary" className="tabular-nums font-mono">
+                  {progressState.percent}% • {elapsedSec}d
+                </Badge>
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="ai-inv">
-                  Investasi Cadangan IDR (Opsional)
+              <CardDescription>{progressState.label}</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <Progress value={progressState.percent} className="h-2" />
+              <div className="grid gap-2 sm:grid-cols-5">
+                {PIPELINE_STAGES.map((st, idx) => {
+                  const isDone = idx < activeStageIdx || progressState.percent === 100;
+                  const isCurrent =
+                    idx === activeStageIdx && progressState.percent < 100;
+                  return (
+                    <div
+                      key={st.key}
+                      className={cn(
+                        "rounded-xl border p-2.5 text-xs transition-colors",
+                        isCurrent
+                          ? "border-primary bg-primary/10"
+                          : isDone
+                          ? "border-primary/30 bg-card"
+                          : "border-border/60 bg-muted/20 opacity-60"
+                      )}
+                    >
+                      <div className="flex items-center gap-1.5 font-semibold">
+                        {isDone ? (
+                          <CheckCircle2 className="size-3.5 text-primary shrink-0" />
+                        ) : isCurrent ? (
+                          <Loader2 className="size-3.5 text-primary animate-spin shrink-0" />
+                        ) : (
+                          <Circle className="size-3.5 text-muted-foreground shrink-0" />
+                        )}
+                        <span className="truncate">{st.title}</span>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground mt-1 leading-snug">
+                        {st.desc}
+                      </p>
+                    </div>
+                  );
+                })}
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        <Card className="surface-card rounded-2xl">
+          <CardHeader>
+            <CardTitle className="text-base flex items-center gap-2">
+              <Sparkles className="size-4 text-primary" />
+              Unggah Dokumen Survei (Pipeline 2-Tahap + Mesin Deterministik)
+            </CardTitle>
+            <CardDescription>
+              Mendukung multi-file <strong>.xlsx, .csv, .docx, .pdf</strong>.
+              Prompt A memformulasi komponen, mesin kode mengunci angka SROI,
+              dan Prompt B menyusun laporan 13 bagian di halaman terpisah.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="rounded-xl border border-dashed border-border bg-muted/20 p-4 space-y-2.5">
+                <Label
+                  htmlFor="ai-files"
+                  className="text-xs font-medium flex items-center gap-1.5"
+                >
+                  <Upload className="size-4 text-primary" />
+                  Pilih Dokumen Survei (bisa lebih dari satu file)
                 </Label>
                 <Input
-                  id="ai-inv"
-                  type="number"
-                  min={0}
-                  placeholder="Dipakai hanya jika dokumen tidak menyebut investasi"
-                  value={totalInvestment}
-                  onChange={(e) => setTotalInvestment(e.target.value)}
+                  id="ai-files"
+                  type="file"
+                  multiple
+                  accept=".xlsx,.xls,.csv,.docx,.pdf"
+                  onChange={handleFileAdd}
+                  disabled={analyzing}
                 />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="ai-hor">Horizon Proyeksi (Tahun)</Label>
-                <Input
-                  id="ai-hor"
-                  type="number"
-                  min={1}
-                  max={30}
-                  value={horizonYears}
-                  onChange={(e) => setHorizonYears(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="ai-disc">Discount Rate (%)</Label>
-                <Input
-                  id="ai-disc"
-                  type="number"
-                  min={0}
-                  max={50}
-                  step="0.5"
-                  value={discountRatePct}
-                  onChange={(e) => setDiscountRatePct(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="ai-notes">Catatan Analis (Opsional)</Label>
-                <Textarea
-                  id="ai-notes"
-                  rows={2}
-                  placeholder="mis. Fokus analisis pada kelompok petani dan pengepul lokal..."
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end">
-              <Button type="submit" disabled={analyzing}>
-                {analyzing ? (
-                  <>
-                    <Clock className="size-4 mr-1.5 animate-spin" />
-                    Menjalankan Formulator -&gt; Mesin Hitung -&gt; Writer...
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="size-4 mr-1.5" />
-                    Submit &amp; Buka Laporan SROI
-                  </>
+                {files.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {files.map((f, idx) => (
+                      <Badge
+                        key={`${f.name}-${idx}`}
+                        variant="secondary"
+                        className="gap-1 pr-1"
+                      >
+                        <FileText className="size-3" />
+                        <span className="max-w-[180px] truncate">{f.name}</span>
+                        <button
+                          type="button"
+                          aria-label={`Hapus ${f.name}`}
+                          onClick={() =>
+                            setFiles((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          disabled={analyzing}
+                          className="ml-1 rounded-full hover:bg-muted p-0.5"
+                        >
+                          <X className="size-3" />
+                        </button>
+                      </Badge>
+                    ))}
+                  </div>
                 )}
-              </Button>
-            </div>
-          </form>
-        </CardContent>
-      </Card>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="ai-prog">Nama Program (Opsional)</Label>
+                  <Input
+                    id="ai-prog"
+                    placeholder="mis. Pemberdayaan Petani Kopi Garut"
+                    value={programName}
+                    onChange={(e) => setProgramName(e.target.value)}
+                    disabled={analyzing}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="ai-inv">
+                    Investasi Cadangan IDR (Opsional)
+                  </Label>
+                  <Input
+                    id="ai-inv"
+                    type="number"
+                    min={0}
+                    placeholder="Dipakai hanya jika dokumen tidak menyebut investasi"
+                    value={totalInvestment}
+                    onChange={(e) => setTotalInvestment(e.target.value)}
+                    disabled={analyzing}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="ai-hor">Horizon Proyeksi (Tahun)</Label>
+                  <Input
+                    id="ai-hor"
+                    type="number"
+                    min={1}
+                    max={30}
+                    value={horizonYears}
+                    onChange={(e) => setHorizonYears(e.target.value)}
+                    disabled={analyzing}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="ai-disc">Discount Rate (%)</Label>
+                  <Input
+                    id="ai-disc"
+                    type="number"
+                    min={0}
+                    max={50}
+                    step="0.5"
+                    value={discountRatePct}
+                    onChange={(e) => setDiscountRatePct(e.target.value)}
+                    disabled={analyzing}
+                  />
+                </div>
+                <div className="space-y-1.5 sm:col-span-2">
+                  <Label htmlFor="ai-notes">Catatan Analis (Opsional)</Label>
+                  <Textarea
+                    id="ai-notes"
+                    rows={2}
+                    placeholder="mis. Fokus analisis pada kelompok petani dan pengepul lokal..."
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    disabled={analyzing}
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end">
+                <Button type="submit" disabled={analyzing}>
+                  {analyzing ? (
+                    <>
+                      <Clock className="size-4 mr-1.5 animate-spin" />
+                      Memproses ({progressState.percent}%)...
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="size-4 mr-1.5" />
+                      Submit &amp; Buka Laporan SROI
+                    </>
+                  )}
+                </Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+      </div>
 
       {/* LocalStorage History */}
-      <Card className="surface-card rounded-2xl">
+      <Card className="surface-card rounded-2xl h-fit">
         <CardHeader>
           <CardTitle className="text-base">
             Riwayat Analisis Sementara

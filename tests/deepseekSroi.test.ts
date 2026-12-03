@@ -20,6 +20,7 @@ describe("2-Stage AI SROI Analyzer (Formulator -> Deterministic -> Writer)", () 
   it("extracts text from uploaded .xlsx survey files", async () => {
     const ws = XLSX.utils.json_to_sheet([
       { Responden: "PTN-001", TambahanPendapatan: 6000000, Investasi: 3000000 },
+      { Responden: "PTN-002", TambahanPendapatan: 4000000, Investasi: 2000000 },
     ]);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Petani");
@@ -30,6 +31,8 @@ describe("2-Stage AI SROI Analyzer (Formulator -> Deterministic -> Writer)", () 
     ]);
 
     expect(result.fileSummaries[0]?.fileType).toBe("XLSX");
+    expect(result.combinedText).toContain("RINGKASAN AGREGASI KOLOM OTOMATIS");
+    expect(result.combinedText).toContain("SUM=10000000");
     expect(result.combinedText).toContain("PTN-001");
   });
 
