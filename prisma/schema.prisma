@@ -1,0 +1,531 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// 1. Organisasi & Akun (RBAC, Multi-Tenant)
+model Organization {
+  id        String   @id @default(cuid())
+  name      String
+  slug      String   @unique
+  logoUrl   String?
+  address   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  memberships  Membership[]
+  programs     Program[]
+  objectTypes  ObjectType[]
+  csrObjects   CsrObject[]
+  formTemplates FormTemplate[]
+  proxies      Proxy[]
+  auditLogs    AuditLog[]
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  memberships      Membership[]
+  assignedSurveys  SurveyResponse[] @relation("EnumeratorResponses")
+  reviews          ResponseReview[]
+  importBatches    ImportBatch[]
+  publishedReports Report[]
+  auditLogs        AuditLog[]
+}
+
+// Role: ADMIN | CSR_MANAGER | ENUMERATOR | REVIEWER | VIEWER
+model Membership {
+  id        String   @id @default(cuid())
+  orgId     String
+  userId    String
+  role      String   @default("VIEWER")
+  programIdsJson String? // Optional per-program restriction JSON array
+  createdAt DateTime @default(now())
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([orgId, userId])
+  @@index([orgId])
+}
+
+// 2. Program & Pemangku Kepentingan
+model Program {
+  id              String   @id @default(cuid())
+  orgId           String
+  name            String
+  code            String
+  description     String?
+  region          String   // e.g. "Kab. Garut & Kab. Bandung, Jawa Barat"
+  startDate       DateTime
+  endDate         DateTime?
+  totalInvestment Float    @default(0) // Stored as exact Rupiah integer/float, calculated with Decimal.js
+  status          String   @default("ACTIVE") // DRAFT | ACTIVE | COMPLETED | ARCHIVED
+  seasonsPerYear  Int      @default(2)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organization      Organization          @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  stakeholderGroups StakeholderGroup[]
+  csrObjects        CsrObjectProgram[]
+  waves             Wave[]
+  sroiModels        SroiModel[]
+  sroiResults       SroiResult[]
+  milestones        Milestone[]
+  alerts            Alert[]
+  monitoringLogs    MonitoringIndicator[]
+  reports           Report[]
+
+  @@unique([orgId, code])
+  @@index([orgId])
+}
+
+model StakeholderGroup {
+  id                 String   @id @default(cuid())
+  programId          String
+  name               String   // Petani, Pedagang/Pengepul, Ekonomi Lokal, Lingkungan, dll.
+  code               String
+  investmentAllocation Float  @default(0) // Alokasi investasi awal untuk kelompok ini (IDR)
+  description        String?
+  formTemplateId     String?
+
+  program      Program       @relation(fields: [programId], references: [id], onDelete: Cascade)
+  formTemplate FormTemplate? @relation(fields: [formTemplateId], references: [id])
+
+  @@index([programId])
+}
+
+// 3. Objek CSR & Tipe Dinamis
+model ObjectType {
+  id               String   @id @default(cuid())
+  orgId            String
+  name             String   // Petani, Pedagang/Pengepul, Kelompok Tani, UMKM
+  code             String
+  customFieldsJson String   @default("[]") // Array of { key, label, type, required, options? }
+  createdAt        DateTime @default(now())
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  csrObjects   CsrObject[]
+
+  @@unique([orgId, code])
+}
+
+model CsrObject {
+  id               String    @id @default(cuid())
+  orgId            String
+  objectTypeId     String
+  respondentCode   String    // Nomor responden unik per org
+  name             String
+  groupName        String?   // Kelompok tani / koperasi
+  village          String?   // Desa
+  district         String?   // Kecamatan
+  regency          String?   // Kabupaten
+  province         String?   // Provinsi
+  latitude         Float?
+  longitude        Float?
+  phone            String?
+  aidValue         Float     @default(0) // Nilai bantuan/investasi untuk objek (IDR)
+  joinedAt         DateTime  @default(now())
+  // Status: TERDAFTAR | TERVERIFIKASI | INTERVENSI_BERJALAN | DALAM_PEMANTAUAN | DIEVALUASI | SELESAI
+  status           String    @default("TERDAFTAR")
+  healthStatus     String    @default("ON_TRACK") // ON_TRACK | PERLU_PERHATIAN | BERISIKO
+  customDataJson   String    @default("{}")
+  consentGiven     Boolean   @default(false)
+  consentAt        DateTime?
+  isAnonymized     Boolean   @default(false)
+  isArchived       Boolean   @default(false)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  organization    Organization          @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  objectType      ObjectType            @relation(fields: [objectTypeId], references: [id])
+  programs        CsrObjectProgram[]
+  statusHistory   ObjectStatusHistory[]
+  surveyResponses SurveyResponse[]
+  monitoringLogs  MonitoringIndicator[]
+  alerts          Alert[]
+  relationsFrom   ObjectRelation[]      @relation("RelationFrom")
+  relationsTo     ObjectRelation[]      @relation("RelationTo")
+
+  @@unique([orgId, respondentCode])
+  @@index([orgId, status])
+}
+
+model CsrObjectProgram {
+  id          String   @id @default(cuid())
+  csrObjectId String
+  programId   String
+  aidValue    Float    @default(0)
+  assignedAt  DateTime @default(now())
+
+  csrObject CsrObject @relation(fields: [csrObjectId], references: [id], onDelete: Cascade)
+  program   Program   @relation(fields: [programId], references: [id], onDelete: Cascade)
+
+  @@unique([csrObjectId, programId])
+}
+
+model ObjectRelation {
+  id           String @id @default(cuid())
+  fromObjectId String
+  toObjectId   String
+  relationType String // ANGGOTA_KELOMPOK | PETANI_BINAAN
+
+  fromObject CsrObject @relation("RelationFrom", fields: [fromObjectId], references: [id], onDelete: Cascade)
+  toObject   CsrObject @relation("RelationTo", fields: [toObjectId], references: [id], onDelete: Cascade)
+
+  @@unique([fromObjectId, toObjectId, relationType])
+}
+
+model ObjectStatusHistory {
+  id          String   @id @default(cuid())
+  csrObjectId String
+  fromStatus  String?
+  toStatus    String
+  note        String?
+  changedBy   String?
+  changedAt   DateTime @default(now())
+
+  csrObject CsrObject @relation(fields: [csrObjectId], references: [id], onDelete: Cascade)
+
+  @@index([csrObjectId])
+}
+
+// 4. Form Builder Dinamis & Versioning
+model FormTemplate {
+  id          String   @id @default(cuid())
+  orgId       String
+  name        String
+  code        String
+  description String?
+  targetRole  String   @default("SURVEY") // SURVEY | MONITORING
+  isPreset    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  organization      Organization       @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  versions          FormVersion[]
+  stakeholderGroups StakeholderGroup[]
+
+  @@unique([orgId, code])
+}
+
+model FormVersion {
+  id             String    @id @default(cuid())
+  formTemplateId String
+  version        Int
+  status         String    @default("DRAFT") // DRAFT | PUBLISHED | ARCHIVED
+  sectionsJson   String    @default("[]") // Array of { id, title, description, order }
+  publishedAt    DateTime?
+  createdAt      DateTime  @default(now())
+
+  formTemplate    FormTemplate     @relation(fields: [formTemplateId], references: [id], onDelete: Cascade)
+  questions       FormQuestion[]
+  surveyResponses SurveyResponse[]
+
+  @@unique([formTemplateId, version])
+}
+
+model FormQuestion {
+  id               String  @id @default(cuid())
+  formVersionId    String
+  sectionId        String
+  order            Int
+  code             String  // e.g. "q1_biaya_tambahan"
+  label            String
+  helpText         String?
+  // Types: text | number | currency_idr | percent | date | single_choice | multi_choice | conditional_checkbox_currency | zero_option | signature | photo | gps
+  type             String
+  required         Boolean @default(false)
+  optionsJson      String? // Choices if single/multi
+  validationJson   String? // { min, max, crossFieldRule }
+  conditionalJson  String? // { dependsOnCode, operator, value, action }
+  // Analytical Metadata (R-FORM-2)
+  pillar           String? // EKONOMI | SOSIAL | LINGKUNGAN | KOREKSI
+  sroiRole         String? // COST | BENEFIT | CORRECTION | SUPPORTING
+  correctionType   String? // DEADWEIGHT | ATTRIBUTION | DISPLACEMENT | DROPOFF
+  stakeholderCode  String? // PETANI | PEDAGANG | EKONOMI_LOKAL | LINGKUNGAN
+  unit             String? // Rp/tahun, kg/tahun, Ha, jam/minggu, %, tahun
+  valuationMethod  String? // DIRECT_IDR | QUANTITY_X_PROXY | SEASONAL_IDR | LABOR_TIME
+  proxyCode        String? // Reference to Proxy.code
+  sdgTagsJson      String? // e.g. ["SDG 1", "SDG 8"]
+  includeInSroi    Boolean @default(true)
+
+  formVersion FormVersion @relation(fields: [formVersionId], references: [id], onDelete: Cascade)
+
+  @@unique([formVersionId, code])
+  @@index([formVersionId])
+}
+
+// 5. Gelombang Survei, Respons, Import & Verifikasi
+model Wave {
+  id        String    @id @default(cuid())
+  programId String
+  name      String    // Baseline 2026, Endline Tahun 1
+  code      String
+  startDate DateTime
+  endDate   DateTime?
+  isActive  Boolean   @default(true)
+
+  program         Program          @relation(fields: [programId], references: [id], onDelete: Cascade)
+  surveyResponses SurveyResponse[]
+  sroiResults     SroiResult[]
+
+  @@unique([programId, code])
+}
+
+model SurveyResponse {
+  id                  String    @id @default(cuid())
+  programId           String
+  waveId              String
+  csrObjectId         String
+  formVersionId       String
+  enumeratorId        String?
+  importBatchId       String?
+  // Status: DRAFT | SUBMITTED | VERIFIED | REJECTED
+  status              String    @default("DRAFT")
+  answersJson         String    @default("{}") // Map of questionCode -> value
+  respondentSignature String?   // Base64 data URL
+  enumeratorSignature String?   // Base64 data URL
+  consentAccepted     Boolean   @default(false)
+  flagsJson           String    @default("[]") // Auto QA flags: { code, severity, message, field }
+  submittedAt         DateTime?
+  verifiedAt          DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  wave        Wave             @relation(fields: [waveId], references: [id], onDelete: Cascade)
+  csrObject   CsrObject        @relation(fields: [csrObjectId], references: [id], onDelete: Cascade)
+  formVersion FormVersion      @relation(fields: [formVersionId], references: [id])
+  enumerator  User?            @relation("EnumeratorResponses", fields: [enumeratorId], references: [id])
+  importBatch ImportBatch?     @relation(fields: [importBatchId], references: [id])
+  reviews     ResponseReview[]
+
+  @@index([programId, waveId, status])
+  @@index([csrObjectId])
+}
+
+model ResponseReview {
+  id         String   @id @default(cuid())
+  responseId String
+  reviewerId String
+  action     String   // VERIFY | REJECT | EDIT_VALUE
+  reason     String?
+  changesJson String? // { field, oldValue, newValue }
+  createdAt  DateTime @default(now())
+
+  response SurveyResponse @relation(fields: [responseId], references: [id], onDelete: Cascade)
+  reviewer User           @relation(fields: [reviewerId], references: [id])
+
+  @@index([responseId])
+}
+
+model ImportBatch {
+  id           String   @id @default(cuid())
+  orgId        String
+  programId    String
+  fileName     String
+  importedById String
+  totalRows    Int      @default(0)
+  validRows    Int      @default(0)
+  errorRows    Int      @default(0)
+  status       String   @default("COMPLETED") // COMPLETED | ROLLED_BACK
+  errorsJson   String   @default("[]")
+  createdAt    DateTime @default(now())
+
+  importedBy User             @relation(fields: [importedById], references: [id])
+  responses  SurveyResponse[]
+}
+
+// 6. Proxy Library, Model SROI & Hasil Perhitungan
+model Proxy {
+  id        String   @id @default(cuid())
+  orgId     String
+  code      String
+  name      String
+  category  String   // EKONOMI | SOSIAL | LINGKUNGAN
+  createdAt DateTime @default(now())
+
+  organization Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  versions     ProxyVersion[]
+
+  @@unique([orgId, code])
+}
+
+model ProxyVersion {
+  id          String   @id @default(cuid())
+  proxyId     String
+  version     Int
+  valueIdr    Float
+  unit        String
+  source      String
+  year        Int
+  region      String?
+  createdAt   DateTime @default(now())
+
+  proxy Proxy @relation(fields: [proxyId], references: [id], onDelete: Cascade)
+
+  @@unique([proxyId, version])
+}
+
+model SroiModel {
+  id                   String   @id @default(cuid())
+  programId            String
+  version              Int      @default(1)
+  name                 String
+  horizonYears         Int      @default(5)
+  discountRate         Float    @default(0.10) // 10%
+  benefitStartYear     Int      @default(1)    // lag produksi
+  workHoursPerDay      Float    @default(8)
+  workWeeksPerYear     Float    @default(52)
+  dropOffPolicy        String   @default("CONSTANT") // CONSTANT | LINEAR
+  eligibilityThreshold Float    @default(1.0) // Worth It if ratio > 1.0
+  includeSubmitted     Boolean  @default(false)
+  includeSupporting    Boolean  @default(false) // Double counting guard
+  extrapolateToActive  Boolean  @default(false)
+  createdAt            DateTime @default(now())
+
+  program     Program      @relation(fields: [programId], references: [id], onDelete: Cascade)
+  sroiResults SroiResult[]
+
+  @@unique([programId, version])
+}
+
+model SroiResult {
+  id                  String   @id @default(cuid())
+  programId           String
+  waveId              String?
+  sroiModelId         String
+  totalInvestment     Float
+  totalSocialValuePv  Float
+  netSocialValue      Float
+  sroiRatio           Float
+  netSroiRatio        Float
+  credibilityLevel    String   // TINGGI | SEDANG | RENDAH
+  credibilityScore    Float
+  credibilityJson     String   @default("{}")
+  eligibilityStatus   String   // WORTH_IT | BELOW_THRESHOLD
+  sensitivityJson     String   @default("[]")
+  recommendationsJson String   @default("[]")
+  sdgSummaryJson      String   @default("[]")
+  snapshotJson        String   @default("{}") // Reproducibility snapshot (model, proxies, form versions, response IDs)
+  calculatedAt        DateTime @default(now())
+
+  program   Program          @relation(fields: [programId], references: [id], onDelete: Cascade)
+  wave      Wave?            @relation(fields: [waveId], references: [id])
+  sroiModel SroiModel        @relation(fields: [sroiModelId], references: [id])
+  lines     SroiResultLine[]
+  reports   Report[]
+
+  @@index([programId, calculatedAt])
+}
+
+model SroiResultLine {
+  id              String  @id @default(cuid())
+  sroiResultId    String
+  stakeholderCode String
+  stakeholderName String
+  pillar          String? // EKONOMI | SOSIAL | LINGKUNGAN
+  investment      Float
+  socialValuePv   Float
+  sroiRatio       Float?  // Null -> N/A when investment == 0
+  valuePerIdr1    Float
+  impactSummary   String?
+
+  sroiResult SroiResult @relation(fields: [sroiResultId], references: [id], onDelete: Cascade)
+
+  @@index([sroiResultId])
+}
+
+// 7. Monitoring, Alert, Laporan & Audit Trail
+model MonitoringIndicator {
+  id          String   @id @default(cuid())
+  programId   String
+  csrObjectId String
+  metricCode  String   // e.g. "survival_rate", "bibit_hidup"
+  metricLabel String
+  value       Float
+  unit        String
+  recordedAt  DateTime @default(now())
+  note        String?
+
+  program   Program   @relation(fields: [programId], references: [id], onDelete: Cascade)
+  csrObject CsrObject @relation(fields: [csrObjectId], references: [id], onDelete: Cascade)
+
+  @@index([programId, csrObjectId])
+}
+
+model Milestone {
+  id          String   @id @default(cuid())
+  programId   String
+  title       String
+  targetDate  DateTime
+  criteria    String?
+  status      String   @default("PENDING") // PENDING | IN_PROGRESS | COMPLETED | DELAYED
+  completedAt DateTime?
+
+  program Program @relation(fields: [programId], references: [id], onDelete: Cascade)
+
+  @@index([programId])
+}
+
+model Alert {
+  id          String    @id @default(cuid())
+  programId   String
+  csrObjectId String?
+  severity    String    // HIGH | MEDIUM | LOW
+  code        String
+  title       String
+  message     String
+  isResolved  Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  resolvedAt  DateTime?
+
+  program   Program    @relation(fields: [programId], references: [id], onDelete: Cascade)
+  csrObject CsrObject? @relation(fields: [csrObjectId], references: [id], onDelete: Cascade)
+
+  @@index([programId, isResolved])
+}
+
+model Report {
+  id           String   @id @default(cuid())
+  programId    String
+  sroiResultId String
+  title        String
+  versionLabel String
+  publishedBy  String
+  publishedAt  DateTime @default(now())
+  snapshotJson String   @default("{}") // Immutable full 10-section report data
+
+  program    Program    @relation(fields: [programId], references: [id], onDelete: Cascade)
+  sroiResult SroiResult @relation(fields: [sroiResultId], references: [id])
+  author     User       @relation(fields: [publishedBy], references: [id])
+
+  @@index([programId])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  orgId      String
+  userId     String?
+  entityType String
+  entityId   String
+  action     String
+  oldValue   String?
+  newValue   String?
+  createdAt  DateTime @default(now())
+
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user         User?        @relation(fields: [userId], references: [id])
+
+  @@index([orgId, createdAt])
+}
