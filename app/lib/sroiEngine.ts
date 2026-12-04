@@ -20,8 +20,8 @@ export interface QuestionAnalyticMeta {
   code: string;
   label: string;
   type: string;
-  pillar?: string | null; // EKONOMI | SOSIAL | LINGKUNGAN | KOREKSI
-  sroiRole?: string | null; // COST | BENEFIT | CORRECTION | SUPPORTING
+  pillar?: string | null; // EKONOMI | SOSIAL | LINGKUNGAN | KOREKSI | BANTUAN
+  sroiRole?: string | null; // COST | BENEFIT | CORRECTION | SUPPORTING | INVESTMENT
   correctionType?: string | null; // DEADWEIGHT | ATTRIBUTION | DISPLACEMENT | DROPOFF
   stakeholderCode?: string | null;
   valuationMethod?: string | null; // DIRECT_IDR | QUANTITY_X_PROXY | SEASONAL_IDR | LABOR_TIME
@@ -166,6 +166,7 @@ export function calculateResponseSroi(
 } {
   let grossBenefit = new Decimal(0);
   let extraCashCost = new Decimal(0);
+  let bantuanInvestment = new Decimal(0);
   let extraHoursPerWeek = new Decimal(0);
   let dailyWage = new Decimal(0);
   let dwPct = new Decimal(0);
@@ -198,6 +199,22 @@ export function calculateResponseSroi(
         if (h > 0) {
           respondentHorizon = Math.min(h, model.horizonYears);
         }
+      }
+      continue;
+    }
+
+    if (q.sroiRole === "INVESTMENT" || q.pillar === "BANTUAN") {
+      if (typeof raw === "object" && raw !== null && !Array.isArray(raw)) {
+        const obj = raw as Record<string, unknown>;
+        for (const v of Object.values(obj)) {
+          bantuanInvestment = bantuanInvestment.plus(
+            Decimal.max(0, new Decimal(toNumber(v)))
+          );
+        }
+      } else {
+        bantuanInvestment = bantuanInvestment.plus(
+          Decimal.max(0, new Decimal(toNumber(raw)))
+        );
       }
       continue;
     }
@@ -264,9 +281,10 @@ export function calculateResponseSroi(
     .times(model.workWeeksPerYear)
     .div(model.workHoursPerDay || 8);
   const laborCost = laborDays.times(dailyWage);
-  const totalInvestment = new Decimal(response.aidValue)
-    .plus(extraCashCost)
-    .plus(laborCost);
+  const baseAid = bantuanInvestment.gt(0)
+    ? bantuanInvestment
+    : new Decimal(response.aidValue);
+  const totalInvestment = baseAid.plus(extraCashCost).plus(laborCost);
 
   // Net annual benefit = Gross * (1 - DW) * (1 - A_lain) - D
   const netBenefitAnnual = grossBenefit

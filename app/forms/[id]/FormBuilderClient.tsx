@@ -13,6 +13,7 @@ import {
 import { toast } from "sonner";
 import {
   addQuestionToVersionAction,
+  addSectionToVersionAction,
   cloneFormVersionAction,
   deleteQuestionAction,
   publishFormVersionAction,
@@ -28,6 +29,7 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
   SelectContent,
@@ -46,6 +48,13 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import {
+  PARAM_KIND_OPTIONS,
+  PILLAR_ASPECTS,
+  parseCompoundConfig,
+  type ParamKind,
+  type PillarKey,
+} from "../compoundFieldPresets";
 
 export interface FormQuestionItem {
   id: string;
@@ -53,7 +62,9 @@ export interface FormQuestionItem {
   order: number;
   code: string;
   label: string;
+  helpText?: string | null;
   type: string;
+  optionsJson?: string | null;
   required: boolean;
   pillar: string | null;
   sroiRole: string | null;
@@ -64,6 +75,19 @@ export interface FormQuestionItem {
   proxyCode: string | null;
 }
 
+interface BuilderParamRow {
+  label: string;
+  kind: ParamKind;
+}
+
+const PILLAR_LABELS: Record<PillarKey, string> = {
+  EKONOMI: "Ekonomi",
+  SOSIAL: "Sosial",
+  LINGKUNGAN: "Lingkungan",
+  KOREKSI: "Koreksi",
+  BANTUAN: "Bantuan (Input SROI)",
+};
+
 export function FormBuilderClient({
   templateId,
   versionId,
@@ -71,7 +95,6 @@ export function FormBuilderClient({
   status,
   sections,
   questions,
-  proxies,
   canWrite,
 }: {
   templateId: string;
@@ -85,52 +108,206 @@ export function FormBuilderClient({
 }) {
   const router = useRouter();
   const isEditable = status === "DRAFT" && canWrite;
+  const hasBantuanPillar = questions.some(
+    (q) => q.pillar === "BANTUAN" || q.sroiRole === "INVESTMENT"
+  );
   const [addOpen, setAddOpen] = React.useState(false);
+  const [secOpen, setSecOpen] = React.useState(false);
+  const [newSecTitle, setNewSecTitle] = React.useState("");
   const [saving, setSaving] = React.useState(false);
 
-  const [newQ, setNewQ] = React.useState({
-    sectionId: sections[0]?.id ?? "sec_1",
-    code: "",
-    label: "",
-    type: "currency_idr",
-    required: true,
-    pillar: "EKONOMI",
-    sroiRole: "BENEFIT",
-    correctionType: "NONE",
-    stakeholderCode: "PETANI",
-    unit: "Rp/tahun",
-    valuationMethod: "DIRECT_IDR",
-    proxyCode: "NONE",
-  });
+  const [sectionId, setSectionId] = React.useState(sections[0]?.id ?? "sec_1");
+  const [pillar, setPillar] = React.useState<PillarKey>("EKONOMI");
+  const [aspectChoice, setAspectChoice] = React.useState(
+    PILLAR_ASPECTS.EKONOMI[0].label
+  );
+  const [customAspect, setCustomAspect] = React.useState("");
+  const [questionText, setQuestionText] = React.useState("");
+  const [required, setRequired] = React.useState(true);
+  const [params, setParams] = React.useState<BuilderParamRow[]>([
+    { label: "", kind: "NOMINAL" },
+  ]);
 
-  async function handleAddQuestion(e: React.FormEvent) {
+  function handlePillarChange(nextPillar: PillarKey) {
+    setPillar(nextPillar);
+    const firstAspect = PILLAR_ASPECTS[nextPillar][0]?.label ?? "__CUSTOM__";
+    setAspectChoice(firstAspect);
+    setCustomAspect("");
+  }
+
+  function openAddForSection(targetSecId: string) {
+    setSectionId(targetSecId);
+    setAddOpen(true);
+  }
+
+  async function handleAddSection(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
     try {
-      const res = await addQuestionToVersionAction({
+      const res = await addSectionToVersionAction({
         formVersionId: versionId,
-        sectionId: newQ.sectionId,
-        code: newQ.code,
-        label: newQ.label,
-        type: newQ.type,
-        required: newQ.required,
-        pillar: newQ.pillar,
-        sroiRole: newQ.sroiRole,
-        correctionType:
-          newQ.correctionType === "NONE" ? undefined : newQ.correctionType,
-        stakeholderCode: newQ.stakeholderCode,
-        unit: newQ.unit,
-        valuationMethod: newQ.valuationMethod,
-        proxyCode: newQ.proxyCode === "NONE" ? undefined : newQ.proxyCode,
+        title: newSecTitle,
       });
       if (!res.ok) {
         toast.error(res.error);
         return;
       }
-      toast.success("Pertanyaan ditambahkan");
-      setAddOpen(false);
-      setNewQ((q) => ({ ...q, code: "", label: "" }));
+      toast.success(`Kategori "${newSecTitle}" ditambahkan`);
+      setNewSecTitle("");
+      setSecOpen(false);
       router.refresh();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleAddQuestion(e: React.FormEvent) {
+    e.preventDefault();
+    const resolvedAspect =
+      aspectChoice === "__CUSTOM__" ? customAspect.trim() : aspectChoice;
+    if (!resolvedAspect) {
+      toast.error("Pilih atau isi nama Aspek terlebih dahulu.");
+      return;
+    }
+    if (!questionText.trim()) {
+      toast.error("Teks pertanyaan wawancara wajib diisi.");
+      return;
+    }
+    const validParams = params.filter((p) => p.label.trim());
+    if (validParams.length === 0) {
+      toast.error("Tambahkan minimal 1 parameter jawaban.");
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const aspectMeta = PILLAR_ASPECTS[pillar].find(
+        (a) => a.label === resolvedAspect
+      );
+      const sroiRole =
+        aspectMeta?.defaultRole ??
+        (pillar === "KOREKSI"
+          ? "CORRECTION"
+          : pillar === "BANTUAN"
+            ? "INVESTMENT"
+            : "BENEFIT");
+      const correctionType = aspectMeta?.correctionType;
+
+      const slug = resolvedAspect
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .replace(/^_|_$/g, "");
+      const autoCode = `${pillar.toLowerCase()}_${slug}_${Date.now()
+        .toString()
+        .slice(-4)}`;
+
+      const isSingle = validParams.length === 1;
+      const firstKindMeta =
+        PARAM_KIND_OPTIONS.find((k) => k.value === validParams[0].kind) ??
+        PARAM_KIND_OPTIONS[0];
+
+      const questionType = isSingle
+        ? firstKindMeta.questionType
+        : "multi_numeric";
+
+      const optionsJson = !isSingle
+        ? JSON.stringify({
+            subFields: validParams.map((p, idx) => {
+              const km =
+                PARAM_KIND_OPTIONS.find((o) => o.value === p.kind) ??
+                PARAM_KIND_OPTIONS[0];
+              return {
+                key:
+                  p.label
+                    .toLowerCase()
+                    .replace(/[^a-z0-9]+/g, "_")
+                    .replace(/^_|_$/g, "") || `param_${idx + 1}`,
+                label: p.label.trim(),
+                unit: km.unit,
+                inputType: km.inputType,
+              };
+            }),
+          })
+        : undefined;
+
+      const labelDisplay = isSingle
+        ? `${PILLAR_LABELS[pillar]} (${resolvedAspect}) — ${validParams[0].label.trim()}`
+        : `${PILLAR_LABELS[pillar]} (${resolvedAspect})`;
+
+      const res = await addQuestionToVersionAction({
+        formVersionId: versionId,
+        sectionId,
+        code: autoCode,
+        label: labelDisplay,
+        helpText: questionText.trim(),
+        type: questionType,
+        optionsJson,
+        required,
+        pillar,
+        sroiRole,
+        correctionType,
+        unit: isSingle ? firstKindMeta.unit : "multi",
+        valuationMethod: "DIRECT_IDR",
+      });
+
+      if (!res.ok) {
+        toast.error(res.error);
+        return;
+      }
+
+      toast.success("Pertanyaan & parameter berhasil ditambahkan");
+      setQuestionText("");
+      setCustomAspect("");
+      setParams([{ label: "", kind: "NOMINAL" }]);
+      setAddOpen(false);
+      router.refresh();
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleToggleBantuanPillar(checked: boolean) {
+    if (!isEditable) return;
+    setSaving(true);
+    try {
+      if (checked) {
+        if (!hasBantuanPillar) {
+          const targetSec = sections[0]?.id ?? "sec_1";
+          const res = await addQuestionToVersionAction({
+            formVersionId: versionId,
+            sectionId: targetSec,
+            code: `bantuan_nilai_bantuan_${Date.now().toString().slice(-4)}`,
+            label: "Bantuan (Nilai Bantuan Program) — Nilai Bantuan",
+            helpText:
+              "Total nilai bantuan/fasilitasi program yang diterima (otomatis menjadi pembagi SROI = PV ÷ Nilai Bantuan).",
+            type: "currency_idr",
+            required: true,
+            pillar: "BANTUAN",
+            sroiRole: "INVESTMENT",
+            unit: "Rp",
+            valuationMethod: "DIRECT_IDR",
+          });
+          if (!res.ok) {
+            toast.error(res.error);
+            return;
+          }
+          toast.success(
+            "Pilar Khusus Bantuan diaktifkan — nilainya otomatis menjadi pembagi SROI (PV ÷ Nilai Bantuan)"
+          );
+          router.refresh();
+        }
+      } else {
+        const bantuanQs = questions.filter(
+          (q) => q.pillar === "BANTUAN" || q.sroiRole === "INVESTMENT"
+        );
+        for (const bq of bantuanQs) {
+          await deleteQuestionAction(bq.id);
+        }
+        if (bantuanQs.length > 0) {
+          toast.success("Pilar Khusus Bantuan dinonaktifkan dari formulir");
+          router.refresh();
+        }
+      }
     } finally {
       setSaving(false);
     }
@@ -174,14 +351,75 @@ export function FormBuilderClient({
           <span className="text-xs text-muted-foreground">
             {status === "PUBLISHED"
               ? "Terkunci (immutable). Clone ke versi baru untuk mengubah."
-              : "Mode Draft: Anda dapat menambah atau menghapus pertanyaan."}
+              : "Mode Draft: Tambah Pilar/Aspek, Pertanyaan, dan Parameter."}
           </span>
         </div>
 
         {canWrite && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {isEditable ? (
               <>
+                <Dialog open={secOpen} onOpenChange={setSecOpen}>
+                  <DialogTrigger
+                    render={
+                      <Button variant="outline" size="sm">
+                        <Plus className="size-4 mr-1.5" />
+                        Tambah Kategori
+                      </Button>
+                    }
+                  />
+                  <DialogContent className="sm:max-w-md">
+                    <DialogHeader>
+                      <DialogTitle>Tambah Kategori / Bagian Form</DialogTitle>
+                      <DialogDescription>
+                        Misalnya: I. Identitas Responden, II. Instrumen
+                        Wawancara Dampak, atau III. Validasi.
+                      </DialogDescription>
+                    </DialogHeader>
+                    <form onSubmit={handleAddSection} className="space-y-3">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="sec-title">Judul Kategori</Label>
+                        <Input
+                          id="sec-title"
+                          required
+                          placeholder="Mis. II. Instrumen Wawancara Dampak"
+                          value={newSecTitle}
+                          onChange={(e) => setNewSecTitle(e.target.value)}
+                        />
+                      </div>
+                      <DialogFooter>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => setSecOpen(false)}
+                        >
+                          Batal
+                        </Button>
+                        <Button type="submit" disabled={saving}>
+                          {saving ? "Menyimpan..." : "Simpan Kategori"}
+                        </Button>
+                      </DialogFooter>
+                    </form>
+                  </DialogContent>
+                </Dialog>
+
+                <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5">
+                  <Switch
+                    id="toggle-bantuan-pillar"
+                    checked={hasBantuanPillar}
+                    disabled={saving}
+                    onCheckedChange={(checked) =>
+                      void handleToggleBantuanPillar(checked)
+                    }
+                  />
+                  <Label
+                    htmlFor="toggle-bantuan-pillar"
+                    className="text-xs font-medium cursor-pointer"
+                  >
+                    Pilar Bantuan (Pembagi SROI)
+                  </Label>
+                </div>
+
                 <Dialog open={addOpen} onOpenChange={setAddOpen}>
                   <DialogTrigger
                     render={
@@ -191,216 +429,241 @@ export function FormBuilderClient({
                       </Button>
                     }
                   />
-                  <DialogContent className="sm:max-w-xl">
+                  <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto">
                     <DialogHeader>
-                      <DialogTitle>Tambah Pertanyaan &amp; Pemetaan SROI</DialogTitle>
+                      <DialogTitle>Buat Pertanyaan &amp; Parameter</DialogTitle>
                       <DialogDescription>
-                        Tentukan tipe isian dan metadata analitik (R-FORM-1 &amp;
-                        R-FORM-2).
+                        Ikuti 3 langkah: Pilih Pilar &amp; Aspek → Tulis
+                        Pertanyaan → Tambah Parameter Jawaban.
                       </DialogDescription>
                     </DialogHeader>
-                    <form onSubmit={handleAddQuestion} className="space-y-3">
-                      <div className="grid gap-3 sm:grid-cols-2">
-                        <div className="space-y-1.5">
-                          <Label>Bagian / Section</Label>
-                          <Select
-                            value={newQ.sectionId}
-                            onValueChange={(v) =>
-                              setNewQ((q) => ({ ...q, sectionId: v }))
-                            }
-                          >
-                            <SelectTrigger>
-                              <SelectValue>
-                                {sections.find((s) => s.id === newQ.sectionId)
-                                  ?.title ?? newQ.sectionId}
-                              </SelectValue>
-                            </SelectTrigger>
-                            <SelectContent>
-                              {sections.map((s) => (
-                                <SelectItem key={s.id} value={s.id}>
-                                  {s.title}
+                    <form onSubmit={handleAddQuestion} className="space-y-4">
+                      {/* Langkah 1: Pilar & Aspek */}
+                      <div className="rounded-xl border border-border bg-muted/20 p-3.5 space-y-3">
+                        <p className="text-xs font-semibold text-primary">
+                          1. Pilih Bagian, Pilar &amp; Aspek
+                        </p>
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div className="space-y-1.5 sm:col-span-2">
+                            <Label className="text-xs">Bagian Formulir</Label>
+                            <Select
+                              value={sectionId}
+                              onValueChange={setSectionId}
+                            >
+                              <SelectTrigger>
+                                <SelectValue>
+                                  {sections.find((s) => s.id === sectionId)
+                                    ?.title ?? sectionId}
+                                </SelectValue>
+                              </SelectTrigger>
+                              <SelectContent>
+                                {sections.map((s) => (
+                                  <SelectItem key={s.id} value={s.id}>
+                                    {s.title}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <Label className="text-xs">Pilar</Label>
+                            <Select
+                              value={pillar}
+                              onValueChange={(v) =>
+                                handlePillarChange(v as PillarKey)
+                              }
+                            >
+                              <SelectTrigger>
+                                <SelectValue>
+                                  {PILLAR_LABELS[pillar]}
+                                </SelectValue>
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="EKONOMI">Ekonomi</SelectItem>
+                                <SelectItem value="SOSIAL">Sosial</SelectItem>
+                                <SelectItem value="LINGKUNGAN">
+                                  Lingkungan
                                 </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label htmlFor="q-code">Kode Field</Label>
-                          <Input
-                            id="q-code"
-                            required
-                            placeholder="mis. hemat_pupuk"
-                            value={newQ.code}
-                            onChange={(e) =>
-                              setNewQ((q) => ({ ...q, code: e.target.value }))
-                            }
-                          />
-                        </div>
-                        <div className="space-y-1.5 sm:col-span-2">
-                          <Label htmlFor="q-label">Label Pertanyaan</Label>
-                          <Input
-                            id="q-label"
-                            required
-                            placeholder="Teks pertanyaan yang tampil ke enumerator..."
-                            value={newQ.label}
-                            onChange={(e) =>
-                              setNewQ((q) => ({ ...q, label: e.target.value }))
-                            }
-                          />
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label>Tipe Isian</Label>
-                          <Select
-                            value={newQ.type}
-                            onValueChange={(v) =>
-                              setNewQ((q) => ({ ...q, type: v }))
-                            }
-                          >
-                            <SelectTrigger>
-                              <SelectValue>
-                                {newQ.type === "currency_idr"
-                                  ? "Mata Uang (IDR)"
-                                  : newQ.type === "number"
-                                  ? "Angka"
-                                  : newQ.type === "percent"
-                                  ? "Persen (0–100)"
-                                  : newQ.type === "text"
-                                  ? "Teks"
-                                  : newQ.type === "date"
-                                  ? "Tanggal"
-                                  : newQ.type === "conditional_checkbox_currency"
-                                  ? "Checkbox + Rupiah Bersyarat"
-                                  : 'Pilihan "Tidak ada (Rp 0)" + Nilai'}
-                              </SelectValue>
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="currency_idr">
-                                Mata Uang (IDR)
-                              </SelectItem>
-                              <SelectItem value="number">Angka</SelectItem>
-                              <SelectItem value="percent">
-                                Persen (0–100)
-                              </SelectItem>
-                              <SelectItem value="text">Teks</SelectItem>
-                              <SelectItem value="date">Tanggal</SelectItem>
-                              <SelectItem value="conditional_checkbox_currency">
-                                Checkbox + Rupiah Bersyarat
-                              </SelectItem>
-                              <SelectItem value="zero_option">
-                                Pilihan &quot;Tidak ada (Rp 0)&quot; + Nilai
-                              </SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label>Pilar SROI</Label>
-                          <Select
-                            value={newQ.pillar}
-                            onValueChange={(v) =>
-                              setNewQ((q) => ({ ...q, pillar: v }))
-                            }
-                          >
-                            <SelectTrigger>
-                              <SelectValue>
-                                {newQ.pillar === "EKONOMI"
-                                  ? "Ekonomi"
-                                  : newQ.pillar === "SOSIAL"
-                                  ? "Sosial"
-                                  : newQ.pillar === "LINGKUNGAN"
-                                  ? "Lingkungan"
-                                  : "Koreksi"}
-                              </SelectValue>
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="EKONOMI">Ekonomi</SelectItem>
-                              <SelectItem value="SOSIAL">Sosial</SelectItem>
-                              <SelectItem value="LINGKUNGAN">
-                                Lingkungan
-                              </SelectItem>
-                              <SelectItem value="KOREKSI">Koreksi</SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label>Peran SROI</Label>
-                          <Select
-                            value={newQ.sroiRole}
-                            onValueChange={(v) =>
-                              setNewQ((q) => ({ ...q, sroiRole: v }))
-                            }
-                          >
-                            <SelectTrigger>
-                              <SelectValue>
-                                {newQ.sroiRole === "BENEFIT"
-                                  ? "Manfaat"
-                                  : newQ.sroiRole === "COST"
-                                  ? "Biaya / Investasi"
-                                  : newQ.sroiRole === "CORRECTION"
-                                  ? "Faktor Koreksi"
-                                  : "Pendukung (Non-SROI)"}
-                              </SelectValue>
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="BENEFIT">Manfaat</SelectItem>
-                              <SelectItem value="COST">
-                                Biaya / Investasi
-                              </SelectItem>
-                              <SelectItem value="CORRECTION">
-                                Faktor Koreksi
-                              </SelectItem>
-                              <SelectItem value="SUPPORTING">
-                                Pendukung (Non-SROI)
-                              </SelectItem>
-                            </SelectContent>
-                          </Select>
-                        </div>
-                        <div className="space-y-1.5">
-                          <Label>Proxy Keuangan (Opsional)</Label>
-                          <Select
-                            value={newQ.proxyCode}
-                            onValueChange={(v) =>
-                              setNewQ((q) => ({
-                                ...q,
-                                proxyCode: v,
-                                valuationMethod:
-                                  v === "NONE"
-                                    ? "DIRECT_IDR"
-                                    : "QUANTITY_X_PROXY",
-                              }))
-                            }
-                          >
-                            <SelectTrigger>
-                              <SelectValue>
-                                {newQ.proxyCode === "NONE"
-                                  ? "Nilai Langsung (IDR)"
-                                  : proxies.find(
-                                      (p) => p.code === newQ.proxyCode
-                                    )?.name ?? newQ.proxyCode}
-                              </SelectValue>
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="NONE">
-                                Nilai Langsung (IDR)
-                              </SelectItem>
-                              {proxies.map((p) => (
-                                <SelectItem key={p.code} value={p.code}>
-                                  {p.name}
+                                <SelectItem value="KOREKSI">Koreksi</SelectItem>
+                                <SelectItem value="BANTUAN">
+                                  Bantuan (Input SROI)
                                 </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                              </SelectContent>
+                            </Select>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <Label className="text-xs">Aspek</Label>
+                            <Select
+                              value={aspectChoice}
+                              onValueChange={setAspectChoice}
+                            >
+                              <SelectTrigger>
+                                <SelectValue>
+                                  {aspectChoice === "__CUSTOM__"
+                                    ? "Tulis Aspek Lainnya..."
+                                    : aspectChoice}
+                                </SelectValue>
+                              </SelectTrigger>
+                              <SelectContent>
+                                {PILLAR_ASPECTS[pillar].map((asp) => (
+                                  <SelectItem
+                                    key={asp.label}
+                                    value={asp.label}
+                                  >
+                                    {asp.label}
+                                  </SelectItem>
+                                ))}
+                                <SelectItem value="__CUSTOM__">
+                                  Tulis Aspek Lainnya...
+                                </SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+
+                          {aspectChoice === "__CUSTOM__" && (
+                            <div className="space-y-1.5 sm:col-span-2">
+                              <Label className="text-xs">Nama Aspek Baru</Label>
+                              <Input
+                                required
+                                placeholder="Mis. Kepastian Pasar / Efisiensi Pupuk"
+                                value={customAspect}
+                                onChange={(e) =>
+                                  setCustomAspect(e.target.value)
+                                }
+                              />
+                            </div>
+                          )}
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-2 pt-1">
+                      {/* Langkah 2: Buat Pertanyaan */}
+                      <div className="rounded-xl border border-border bg-muted/20 p-3.5 space-y-2">
+                        <Label
+                          htmlFor="q-text"
+                          className="text-xs font-semibold text-primary"
+                        >
+                          2. Buat Pertanyaan Wawancara
+                        </Label>
+                        <Textarea
+                          id="q-text"
+                          rows={2}
+                          required
+                          placeholder="Mis. Berapa biaya tambahan (modal kerja, karung, ongkos angkut, sortasi, atau fasilitas ke petani)?"
+                          value={questionText}
+                          onChange={(e) => setQuestionText(e.target.value)}
+                        />
+                      </div>
+
+                      {/* Langkah 3: Tambah Parameter */}
+                      <div className="rounded-xl border border-border bg-muted/20 p-3.5 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-semibold text-primary">
+                            3. Tambah Parameter Jawaban
+                          </p>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="xs"
+                            onClick={() =>
+                              setParams((prev) => [
+                                ...prev,
+                                { label: "", kind: "NOMINAL" },
+                              ])
+                            }
+                          >
+                            <Plus className="size-3.5 mr-1" />
+                            Tambah Parameter
+                          </Button>
+                        </div>
+
+                        <div className="space-y-2">
+                          {params.map((pm, idx) => {
+                            const kindLabel =
+                              PARAM_KIND_OPTIONS.find(
+                                (o) => o.value === pm.kind
+                              )?.label ?? pm.kind;
+                            return (
+                              <div
+                                key={idx}
+                                className="grid grid-cols-12 gap-2 items-center"
+                              >
+                                <Input
+                                  required
+                                  className="col-span-7 h-9 text-xs"
+                                  placeholder={`Nama parameter ${idx + 1} (mis. Biaya operasional tambahan)`}
+                                  value={pm.label}
+                                  onChange={(e) =>
+                                    setParams((prev) => {
+                                      const next = [...prev];
+                                      next[idx] = {
+                                        ...next[idx],
+                                        label: e.target.value,
+                                      };
+                                      return next;
+                                    })
+                                  }
+                                />
+                                <div className="col-span-4">
+                                  <Select
+                                    value={pm.kind}
+                                    onValueChange={(v) =>
+                                      setParams((prev) => {
+                                        const next = [...prev];
+                                        next[idx] = {
+                                          ...next[idx],
+                                          kind: v as ParamKind,
+                                        };
+                                        return next;
+                                      })
+                                    }
+                                  >
+                                    <SelectTrigger className="h-9 text-xs">
+                                      <SelectValue>{kindLabel}</SelectValue>
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      {PARAM_KIND_OPTIONS.map((opt) => (
+                                        <SelectItem
+                                          key={opt.value}
+                                          value={opt.value}
+                                        >
+                                          {opt.label}
+                                        </SelectItem>
+                                      ))}
+                                    </SelectContent>
+                                  </Select>
+                                </div>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  disabled={params.length <= 1}
+                                  className="col-span-1"
+                                  aria-label="Hapus parameter"
+                                  onClick={() =>
+                                    setParams((prev) =>
+                                      prev.filter((_, i) => i !== idx)
+                                    )
+                                  }
+                                >
+                                  <Trash2 className="size-3.5 text-destructive" />
+                                </Button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
                         <Switch
                           id="q-req"
-                          checked={newQ.required}
-                          onCheckedChange={(v) =>
-                            setNewQ((q) => ({ ...q, required: v }))
-                          }
+                          checked={required}
+                          onCheckedChange={setRequired}
                         />
-                        <Label htmlFor="q-req">Wajib diisi</Label>
+                        <Label htmlFor="q-req" className="text-xs">
+                          Wajib diisi oleh enumerator
+                        </Label>
                       </div>
 
                       <DialogFooter>
@@ -452,11 +715,24 @@ export function FormBuilderClient({
             const secQs = questions.filter((q) => q.sectionId === sec.id);
             return (
               <Card key={sec.id} className="surface-card rounded-2xl">
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-base">{sec.title}</CardTitle>
-                  <CardDescription>
-                    {secQs.length} pertanyaan terpetakan
-                  </CardDescription>
+                <CardHeader className="pb-3 flex flex-row items-center justify-between gap-2">
+                  <div>
+                    <CardTitle className="text-base">{sec.title}</CardTitle>
+                    <CardDescription>
+                      {secQs.length} pertanyaan terpetakan
+                    </CardDescription>
+                  </div>
+                  {isEditable && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      onClick={() => openAddForSection(sec.id)}
+                    >
+                      <Plus className="size-3.5 mr-1" />
+                      Tambah Pertanyaan
+                    </Button>
+                  )}
                 </CardHeader>
                 <CardContent className="space-y-2">
                   {secQs.length === 0 ? (
@@ -464,53 +740,72 @@ export function FormBuilderClient({
                       Belum ada pertanyaan di bagian ini.
                     </p>
                   ) : (
-                    secQs.map((q) => (
-                      <div
-                        key={q.id}
-                        className="flex items-start justify-between gap-3 rounded-xl border border-border bg-muted/20 p-3"
-                      >
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-mono text-[11px] text-muted-foreground">
-                              {q.code}
-                            </span>
-                            <Badge variant="outline" className="text-[10px]">
-                              {q.type}
-                            </Badge>
-                            {q.pillar && (
-                              <Badge variant="secondary" className="text-[10px]">
-                                {q.pillar}
-                              </Badge>
+                    secQs.map((q) => {
+                      const compound = parseCompoundConfig(q.optionsJson);
+                      return (
+                        <div
+                          key={q.id}
+                          className="flex items-start justify-between gap-3 rounded-xl border border-border bg-muted/20 p-3"
+                        >
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {q.pillar && (
+                                <Badge
+                                  variant="secondary"
+                                  className="text-[10px]"
+                                >
+                                  {q.pillar}
+                                </Badge>
+                              )}
+                              {q.correctionType && (
+                                <Badge variant="outline" className="text-[10px]">
+                                  {q.correctionType}
+                                </Badge>
+                              )}
+                              {q.unit && q.unit !== "multi" && (
+                                <Badge variant="outline" className="text-[10px]">
+                                  {q.unit}
+                                </Badge>
+                              )}
+                            </div>
+                            <p className="text-sm font-medium">{q.label}</p>
+                            {q.helpText && (
+                              <p className="text-xs text-muted-foreground">
+                                {q.helpText}
+                              </p>
                             )}
-                            {q.sroiRole && (
-                              <Badge className="text-[10px]">
-                                {q.sroiRole}
-                              </Badge>
-                            )}
-                            {q.proxyCode && (
-                              <Badge variant="outline" className="text-[10px]">
-                                Proxy: {q.proxyCode}
-                              </Badge>
+                            {compound && (
+                              <div className="flex flex-wrap gap-1.5 pt-1">
+                                {compound.subFields.map((sf) => (
+                                  <Badge
+                                    key={sf.key}
+                                    variant="outline"
+                                    className="text-[10px]"
+                                  >
+                                    {sf.label}
+                                    {sf.unit ? ` (${sf.unit})` : ""}
+                                  </Badge>
+                                ))}
+                              </div>
                             )}
                           </div>
-                          <p className="text-sm font-medium">{q.label}</p>
+                          {isEditable && (
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              aria-label="Hapus pertanyaan"
+                              onClick={async () => {
+                                await deleteQuestionAction(q.id);
+                                toast.success("Pertanyaan dihapus");
+                                router.refresh();
+                              }}
+                            >
+                              <Trash2 className="size-4 text-destructive" />
+                            </Button>
+                          )}
                         </div>
-                        {isEditable && (
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label="Hapus pertanyaan"
-                            onClick={async () => {
-                              await deleteQuestionAction(q.id);
-                              toast.success("Pertanyaan dihapus");
-                              router.refresh();
-                            }}
-                          >
-                            <Trash2 className="size-4 text-destructive" />
-                          </Button>
-                        )}
-                      </div>
-                    ))
+                      );
+                    })
                   )}
                 </CardContent>
               </Card>
@@ -537,20 +832,51 @@ export function FormBuilderClient({
                     <h3 className="text-sm font-semibold border-b border-border pb-1.5">
                       {sec.title}
                     </h3>
-                    {secQs.map((q) => (
-                      <div key={q.id} className="space-y-1.5">
-                        <Label className="text-sm">
-                          {q.label}
-                          {q.required && (
-                            <span className="text-destructive ml-1">*</span>
+                    {secQs.map((q) => {
+                      const compound = parseCompoundConfig(q.optionsJson);
+                      return (
+                        <div
+                          key={q.id}
+                          className="space-y-2 rounded-xl border border-border/70 p-3"
+                        >
+                          <div>
+                            <Label className="text-sm font-medium">
+                              {q.label}
+                              {q.required && (
+                                <span className="text-destructive ml-1">*</span>
+                              )}
+                            </Label>
+                            {q.helpText && (
+                              <p className="text-xs text-muted-foreground mt-0.5">
+                                {q.helpText}
+                              </p>
+                            )}
+                          </div>
+                          {compound ? (
+                            <div className="grid gap-2 sm:grid-cols-2">
+                              {compound.subFields.map((sf) => (
+                                <div key={sf.key} className="space-y-1">
+                                  <span className="text-[11px] text-muted-foreground">
+                                    {sf.label}{" "}
+                                    {sf.unit ? `(${sf.unit})` : ""}
+                                  </span>
+                                  <Input
+                                    disabled
+                                    className="h-8 text-xs"
+                                    placeholder={sf.unit || sf.label}
+                                  />
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <Input
+                              disabled
+                              placeholder={q.unit ? `Isian (${q.unit})` : "Isian"}
+                            />
                           )}
-                        </Label>
-                        <Input
-                          disabled
-                          placeholder={`[${q.type}] ${q.unit ? `(${q.unit})` : ""}`}
-                        />
-                      </div>
-                    ))}
+                        </div>
+                      );
+                    })}
                   </div>
                 );
               })}

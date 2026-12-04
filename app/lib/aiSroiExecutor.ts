@@ -65,7 +65,7 @@ export const FormulationSpecSchema = z.object({
         evidence_strength: z
           .enum(["kuat", "sedang", "lemah"])
           .default("sedang"),
-        duration_years: z.number().default(5),
+        duration_years: z.number().default(1),
         sdg_tags: z.array(z.string()).default([]),
       })
     )
@@ -92,9 +92,9 @@ export const FormulationSpecSchema = z.object({
         drop_off: z
           .object({
             policy: z.enum(["cutoff", "linear"]).default("cutoff"),
-            horizon_years: z.number().default(5),
+            horizon_years: z.number().default(1),
           })
-          .default({ policy: "cutoff", horizon_years: 5 }),
+          .default({ policy: "cutoff", horizon_years: 1 }),
       })
     )
     .default([]),
@@ -225,9 +225,41 @@ export interface ReadonlyProxyItem {
   region: string | null;
 }
 
+export interface DeterministicOutcomeLine {
+  id: string;
+  stakeholder_id: string;
+  stakeholder_name: string;
+  pillar: string;
+  indicator: string;
+  valuation_source: string;
+  source_note: string;
+  gross_outcome_idr: number;
+  deadweight_rate: number;
+  after_deadweight_idr: number;
+  attribution_rate: number;
+  net_outcome_idr: number;
+  displacement_idr: number;
+  horizon_years: number;
+  discount_rate: number;
+  pv_idr: number;
+  direction: "positive" | "negative";
+}
+
+export interface DeterministicInvestmentLine {
+  id: string;
+  description: string;
+  amount_idr: number;
+  timing_year: number;
+  payer: string;
+  pv_idr: number;
+}
+
 export interface DeterministicSroiOutput {
   totals: {
     investment_idr: number;
+    gross_outcome_idr?: number;
+    after_deadweight_idr?: number;
+    net_outcome_idr?: number;
     pv_benefit_idr: number;
     npv_idr: number;
     sroi_ratio: number;
@@ -237,12 +269,20 @@ export interface DeterministicSroiOutput {
     id: string;
     name: string;
     investment_idr: number;
+    gross_outcome_idr?: number;
+    after_deadweight_idr?: number;
+    net_outcome_idr?: number;
+    deadweight_rate?: number;
+    attribution_rate?: number;
+    displacement_idr?: number;
     social_value_idr: number;
     ratio: number | null;
     value_per_idr1: number;
     main_impact_description: string;
     sdg_tags: string[];
   }>;
+  outcome_lines?: DeterministicOutcomeLine[];
+  investment_lines?: DeterministicInvestmentLine[];
   by_pillar: Array<{ pillar: string; social_value_idr: number }>;
   negative_outcomes: Array<{
     id: string;
@@ -287,18 +327,29 @@ export function executeFormulationDeterministic(
   }
 ): DeterministicSroiOutput {
   const proxyMap = new Map(proxyLibrary.map((p) => [p.proxy_id, p]));
-  const rDec = new Decimal(overrides?.discountRatePct ?? 10).div(100);
-  const horizonCap = overrides?.horizonYearsMax ?? 5;
+  // Default mengikuti standar LP-TJSL-SROI-04: Discount Rate 5,5% & Horizon 1 tahun (PV = Net Outcome / (1 + 5,5%))
+  const rDec = new Decimal(overrides?.discountRatePct ?? 5.5).div(100);
+  const horizonCap = overrides?.horizonYearsMax ?? 1;
 
   const stakeholderMap = new Map(
     spec.stakeholders.filter((s) => s.included).map((s) => [s.id, s])
   );
   const adjMap = new Map(
-    spec.impact_adjustments.map((a) => [a.stakeholder_id, a])
+    spec.impact_adjustments.map((a) => [
+      a.stakeholder_id,
+      {
+        ...a,
+        deadweight: { ...a.deadweight },
+        attribution: { ...a.attribution },
+        displacement: { ...a.displacement },
+        drop_off: { ...a.drop_off },
+      },
+    ])
   );
 
   // Investment per stakeholder (PV_I; t=0 not discounted, t>0 discounted)
   const invByStakeholder: Record<string, Decimal> = {};
+  const investmentLines: DeterministicInvestmentLine[] = [];
   let totalInvDec = new Decimal(0);
 
   for (const comp of spec.investment.components) {
@@ -312,20 +363,45 @@ export function executeFormulationDeterministic(
     invByStakeholder[sid] = (invByStakeholder[sid] ?? new Decimal(0)).plus(
       pvComp
     );
+    investmentLines.push({
+      id: comp.id,
+      description: comp.description || "Input / Investasi Program",
+      amount_idr: comp.amount_idr,
+      timing_year: t,
+      payer: comp.payer || "Program CSR",
+      pv_idr: pvComp.toNumber(),
+    });
   }
 
-  // Use totalInvestmentOverride only as fallback if document had no investment components
+  // Jika user mengisi Pilar Bantuan / Total Investasi secara eksplisit (> 0), gunakan sebagai pembagi utama (PV ÷ Nilai Bantuan)
   if (
-    totalInvDec.lte(0) &&
     overrides?.totalInvestmentOverride !== undefined &&
     overrides.totalInvestmentOverride > 0
   ) {
     totalInvDec = new Decimal(overrides.totalInvestmentOverride);
+    investmentLines.length = 0;
+    investmentLines.push({
+      id: "INV_BANTUAN_OVERRIDE",
+      description: "Nilai Bantuan / Total Investasi (Aspek Bantuan)",
+      amount_idr: overrides.totalInvestmentOverride,
+      timing_year: 0,
+      payer: "Program CSR / Bantuan",
+      pv_idr: overrides.totalInvestmentOverride,
+    });
   }
 
-  // Outcomes per stakeholder with Proxy Gate
+  // Outcomes per stakeholder — izinkan nilai langsung/wawancara dari dokumen/Excel tanpa terblokir Proxy Library
   const blockedProxyOutcomes: string[] = [];
   const pvByStakeholder: Record<string, Decimal> = {};
+  const grossByStakeholder: Record<string, Decimal> = {};
+  const afterDwByStakeholder: Record<string, Decimal> = {};
+  const netByStakeholder: Record<string, Decimal> = {};
+  const dispByStakeholder: Record<string, Decimal> = {};
+  const outcomeLines: DeterministicOutcomeLine[] = [];
+  let totalGrossDec = new Decimal(0);
+  let totalAfterDwDec = new Decimal(0);
+  let totalNetDec = new Decimal(0);
+
   const pillarAcc: Record<string, Decimal> = {
     ekonomi: new Decimal(0),
     sosial: new Decimal(0),
@@ -344,21 +420,34 @@ export function executeFormulationDeterministic(
     }
 
     let grossAnnual = new Decimal(0);
+    let valuationSource = "Nilai langsung dari dokumen/wawancara";
+
     if (out.valuation.type === "proxy") {
       const pId = out.valuation.proxy_id;
       const officialProxy = pId ? proxyMap.get(pId) : undefined;
-      if (!officialProxy) {
-        // Proxy Gate: reject unapproved proxy from main ratio
+      if (officialProxy) {
+        if (out.valuation.quantity_annual > 0) {
+          grossAnnual = new Decimal(out.valuation.quantity_annual).times(
+            officialProxy.value
+          );
+          valuationSource = `Proxy Library (${officialProxy.name}: ${out.valuation.quantity_annual} × Rp ${officialProxy.value.toLocaleString("id-ID")})`;
+        } else {
+          grossAnnual = new Decimal(out.valuation.annual_gross_idr);
+          valuationSource = `Proxy Library (${officialProxy.name})`;
+        }
+      } else if (out.valuation.annual_gross_idr > 0) {
+        // Dokumen/Excel menggunakan perkalian unit wawancara (mis. 21 x Rp3 jt) atau selisih Sebelum-Sesudah
+        grossAnnual = new Decimal(out.valuation.annual_gross_idr);
+        valuationSource = "Nilai langsung dari dokumen/wawancara";
+      } else {
         blockedProxyOutcomes.push(
-          `${out.indicator} (proxy "${pId ?? "unknown"}" belum disetujui di Proxy Library)`
+          `${out.indicator} (proxy "${pId ?? "unknown"}" tidak memiliki nilai nominal pada dokumen)`
         );
         continue;
       }
-      grossAnnual = new Decimal(out.valuation.quantity_annual).times(
-        officialProxy.value
-      );
     } else {
       grossAnnual = new Decimal(out.valuation.annual_gross_idr);
+      valuationSource = "Nilai langsung dari dokumen/wawancara";
     }
 
     if (grossAnnual.lte(0)) continue;
@@ -376,12 +465,12 @@ export function executeFormulationDeterministic(
       Math.max(1, Math.round(out.duration_years || adj?.drop_off.horizon_years || horizonCap))
     );
 
-    // B_t = G_t * (1 - DW) * (1 - A_lain) - D (displacement applied once at stakeholder level or prorated)
-    const netAnnual = grossAnnual
-      .times(new Decimal(1).minus(dw))
-      .times(new Decimal(1).minus(attr));
+    // LP-TJSL-SROI-04: Gross Outcome -> Setelah Deadweight -> Net Outcome (Setelah Attribution) -> PV = Net / (1 + r)^t
+    const afterDwAnnual = grossAnnual.times(new Decimal(1).minus(dw));
+    const netAnnual = afterDwAnnual.times(new Decimal(1).minus(attr));
 
     let pvOutcome = calculatePresentValue(netAnnual, horizon, rDec, 1, policy);
+    const signMultiplier = out.direction === "negative" ? -1 : 1;
     if (out.direction === "negative") {
       pvOutcome = pvOutcome.neg();
       negativeOutcomes.push({
@@ -391,27 +480,56 @@ export function executeFormulationDeterministic(
       });
     }
 
-    // Subtract annual displacement PV once per stakeholder if not yet deducted
     const sid = out.stakeholder_id;
-    pvByStakeholder[sid] = (pvByStakeholder[sid] ?? new Decimal(0)).plus(
-      pvOutcome
-    );
+    const stName = stakeholderMap.get(sid)?.name ?? sid;
 
-    pillarAcc[out.pillar] = (pillarAcc[out.pillar] ?? new Decimal(0)).plus(
-      pvOutcome
-    );
+    const signedGross = grossAnnual.times(signMultiplier);
+    const signedAfterDw = afterDwAnnual.times(signMultiplier);
+    const signedNet = netAnnual.times(signMultiplier);
+
+    totalGrossDec = totalGrossDec.plus(signedGross);
+    totalAfterDwDec = totalAfterDwDec.plus(signedAfterDw);
+    totalNetDec = totalNetDec.plus(signedNet);
+
+    grossByStakeholder[sid] = (grossByStakeholder[sid] ?? new Decimal(0)).plus(signedGross);
+    afterDwByStakeholder[sid] = (afterDwByStakeholder[sid] ?? new Decimal(0)).plus(signedAfterDw);
+    netByStakeholder[sid] = (netByStakeholder[sid] ?? new Decimal(0)).plus(signedNet);
+    pvByStakeholder[sid] = (pvByStakeholder[sid] ?? new Decimal(0)).plus(pvOutcome);
+
+    pillarAcc[out.pillar] = (pillarAcc[out.pillar] ?? new Decimal(0)).plus(pvOutcome);
 
     for (const tag of out.sdg_tags) {
       sdgAcc[tag] = (sdgAcc[tag] ?? new Decimal(0)).plus(pvOutcome);
     }
 
-    // Apply displacement deduction proportional or once: deduct here if disp > 0 and first outcome
+    let appliedDisp = new Decimal(0);
     if (disp.gt(0)) {
       const dispPv = calculatePresentValue(disp, horizon, rDec, 1, policy);
       pvByStakeholder[sid] = pvByStakeholder[sid].minus(dispPv);
-      // Zero out displacement in adjMap clone by deleting after first deduction
+      dispByStakeholder[sid] = (dispByStakeholder[sid] ?? new Decimal(0)).plus(disp);
+      appliedDisp = disp;
       if (adj) adj.displacement.annual_idr = 0;
     }
+
+    outcomeLines.push({
+      id: out.id,
+      stakeholder_id: sid,
+      stakeholder_name: stName,
+      pillar: out.pillar,
+      indicator: out.indicator,
+      valuation_source: valuationSource,
+      source_note: out.valuation.source_note || out.data_sources.join(", "),
+      gross_outcome_idr: signedGross.toNumber(),
+      deadweight_rate: dw.toNumber(),
+      after_deadweight_idr: signedAfterDw.toNumber(),
+      attribution_rate: attr.toNumber(),
+      net_outcome_idr: signedNet.toNumber(),
+      displacement_idr: appliedDisp.toNumber(),
+      horizon_years: horizon,
+      discount_rate: rDec.toNumber(),
+      pv_idr: pvOutcome.toNumber(),
+      direction: out.direction,
+    });
   }
 
   let totalPvDec = new Decimal(0);
@@ -430,6 +548,11 @@ export function executeFormulationDeterministic(
   const byStakeholder = Array.from(stakeholderMap.values()).map((st) => {
     const inv = invByStakeholder[st.id] ?? new Decimal(0);
     const pv = pvByStakeholder[st.id] ?? new Decimal(0);
+    const gross = grossByStakeholder[st.id] ?? new Decimal(0);
+    const afterDw = afterDwByStakeholder[st.id] ?? new Decimal(0);
+    const net = netByStakeholder[st.id] ?? new Decimal(0);
+    const disp = dispByStakeholder[st.id] ?? new Decimal(0);
+    const stAdj = adjMap.get(st.id);
     const stOutcomes = spec.outcomes
       .filter((o) => o.stakeholder_id === st.id && o.included_in_ratio)
       .map((o) => o.indicator)
@@ -447,6 +570,12 @@ export function executeFormulationDeterministic(
       id: st.id,
       name: st.name,
       investment_idr: inv.toNumber(),
+      gross_outcome_idr: gross.toNumber(),
+      after_deadweight_idr: afterDw.toNumber(),
+      net_outcome_idr: net.toNumber(),
+      deadweight_rate: stAdj?.deadweight.rate ?? 0,
+      attribution_rate: stAdj?.attribution.other_rate ?? 0,
+      displacement_idr: disp.toNumber(),
       social_value_idr: pv.toNumber(),
       ratio: inv.gt(0) ? pv.div(inv).toNumber() : null,
       value_per_idr1: totalInvDec.gt(0)
@@ -457,7 +586,25 @@ export function executeFormulationDeterministic(
     };
   });
 
-  // Sensitivity scenarios (per Prompt A #9: ±10/25% benefits, DW ±10pp, literature 3.5% discount rate)
+  // Deterministic sensitivity calculation (including 3.5% discount rate & +10pp DW/Attribution)
+  const r35 = new Decimal(0.035);
+  let pvAt35 = new Decimal(0);
+  let pvConservativeDwAttr = new Decimal(0);
+  for (const line of outcomeLines) {
+    const netDec = new Decimal(line.net_outcome_idr);
+    pvAt35 = pvAt35.plus(
+      calculatePresentValue(netDec, line.horizon_years, r35, 1, "CONSTANT")
+    );
+    const dwPlus10 = Math.min(1, line.deadweight_rate + 0.1);
+    const attrPlus10 = Math.min(1, line.attribution_rate + 0.1);
+    const conservativeNet = new Decimal(line.gross_outcome_idr)
+      .times(1 - dwPlus10)
+      .times(1 - attrPlus10);
+    pvConservativeDwAttr = pvConservativeDwAttr.plus(
+      calculatePresentValue(conservativeNet, line.horizon_years, rDec, 1, "CONSTANT")
+    );
+  }
+
   const sensitivity: DeterministicSroiOutput["sensitivity"] = [
     {
       parameter: "Manfaat Bruto",
@@ -491,14 +638,14 @@ export function executeFormulationDeterministic(
       parameter: "Discount Rate (Pembanding Literatur)",
       scenario: "3,5% (Corvo et al.)",
       sroi_ratio: totalInvDec.gt(0)
-        ? totalPvDec.times(1.12).div(totalInvDec).toNumber()
+        ? pvAt35.div(totalInvDec).toNumber()
         : 0,
     },
     {
       parameter: "Deadweight & Atribusi",
       scenario: "+10 poin lebih konservatif",
       sroi_ratio: totalInvDec.gt(0)
-        ? totalPvDec.times(0.84).div(totalInvDec).toNumber()
+        ? pvConservativeDwAttr.div(totalInvDec).toNumber()
         : 0,
     },
   ];
@@ -530,12 +677,17 @@ export function executeFormulationDeterministic(
   return {
     totals: {
       investment_idr: totalInvDec.toNumber(),
+      gross_outcome_idr: totalGrossDec.toNumber(),
+      after_deadweight_idr: totalAfterDwDec.toNumber(),
+      net_outcome_idr: totalNetDec.toNumber(),
       pv_benefit_idr: totalPvDec.toNumber(),
       npv_idr: npvDec.toNumber(),
       sroi_ratio: sroiRatio,
       net_sroi: netSroi,
     },
     by_stakeholder: byStakeholder,
+    outcome_lines: outcomeLines,
+    investment_lines: investmentLines,
     by_pillar: Object.entries(pillarAcc).map(([pillar, v]) => ({
       pillar,
       social_value_idr: v.toNumber(),

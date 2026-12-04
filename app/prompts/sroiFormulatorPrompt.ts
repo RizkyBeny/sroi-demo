@@ -145,8 +145,8 @@ export function buildFormulatorUserPrompt(input: {
     context_analis: {
       program_name: input.programName ?? null,
       total_investment_idr_override: input.totalInvestment ?? null,
-      horizon_years_max: input.horizonYears ?? 5,
-      discount_rate_pct: input.discountRatePct ?? 10,
+      horizon_years_max: input.horizonYears ?? 1,
+      discount_rate_pct: input.discountRatePct ?? 5.5,
       notes: input.notes ?? null,
       uploaded_files: input.fileNames,
     },

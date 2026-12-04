@@ -77,6 +77,7 @@ model Program {
 
   organization      Organization          @relation(fields: [orgId], references: [id], onDelete: Cascade)
   stakeholderGroups StakeholderGroup[]
+  impactItems       ProgramImpactItem[]
   csrObjects        CsrObjectProgram[]
   waves             Wave[]
   sroiModels        SroiModel[]
@@ -91,18 +92,46 @@ model Program {
 }
 
 model StakeholderGroup {
-  id                 String   @id @default(cuid())
-  programId          String
-  name               String   // Petani, Pedagang/Pengepul, Ekonomi Lokal, Lingkungan, dll.
-  code               String
-  investmentAllocation Float  @default(0) // Alokasi investasi awal untuk kelompok ini (IDR)
-  description        String?
-  formTemplateId     String?
+  id                   String   @id @default(cuid())
+  programId            String
+  name                 String   // Petani, Pedagang/Pengepul, Pendamping/Local Hero, Konsumen, dll.
+  code                 String
+  category             String   @default("DIRECT") // DIRECT | INDIRECT | FACILITATOR
+  pic                  String?
+  investmentAllocation Float    @default(0) // Alokasi investasi awal untuk kelompok ini (IDR)
+  description          String?
+  formTemplateId       String?
 
-  program      Program       @relation(fields: [programId], references: [id], onDelete: Cascade)
-  formTemplate FormTemplate? @relation(fields: [formTemplateId], references: [id])
+  program      Program             @relation(fields: [programId], references: [id], onDelete: Cascade)
+  formTemplate FormTemplate?       @relation(fields: [formTemplateId], references: [id])
+  impactItems  ProgramImpactItem[]
 
   @@index([programId])
+}
+
+model ProgramImpactItem {
+  id                  String   @id @default(cuid())
+  programId           String
+  stakeholderGroupId  String
+  roleInProgram       String
+  impactDescription   String
+  approach            String?
+  monetizationType    String   @default("MONETIZED") // MONETIZED | NON_MONETIZED
+  monetizationFormula String?
+  informationSource   String   @default("Wawancara")
+  beforeValue         Float    @default(0)
+  afterValue          Float    @default(0)
+  grossOutcome        Float    @default(0)
+  deadweightPct       Float    @default(0)
+  attributionPct      Float    @default(0)
+  displacementIdr     Float    @default(0)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  program          Program          @relation(fields: [programId], references: [id], onDelete: Cascade)
+  stakeholderGroup StakeholderGroup @relation(fields: [stakeholderGroupId], references: [id], onDelete: Cascade)
+
+  @@index([programId, stakeholderGroupId])
 }
 
 // 3. Objek CSR & Tipe Dinamis

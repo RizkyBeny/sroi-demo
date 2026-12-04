@@ -117,12 +117,61 @@ export async function createFormTemplateAction(
   }
 }
 
+export async function addSectionToVersionAction(input: {
+  formVersionId: string;
+  title: string;
+}) {
+  const session = await requireSession();
+  assertPermission(session, "form:write");
+
+  const title = input.title.trim();
+  if (title.length < 2) {
+    return { ok: false, error: "Nama kategori/section minimal 2 karakter." };
+  }
+
+  const version = await prisma.formVersion.findFirst({
+    where: { id: input.formVersionId, formTemplate: { orgId: session.orgId } },
+  });
+  if (!version) return { ok: false, error: "Versi form tidak ditemukan" };
+  if (version.status !== "DRAFT") {
+    return {
+      ok: false,
+      error: "Versi Published tidak dapat diubah. Silakan clone menjadi Draft.",
+    };
+  }
+
+  const sections = JSON.parse(version.sectionsJson || "[]") as Array<{
+    id: string;
+    title: string;
+    order: number;
+  }>;
+  const nextOrder = sections.length + 1;
+  const newSection = {
+    id: `sec_${Date.now()}`,
+    title,
+    order: nextOrder,
+  };
+
+  await prisma.formVersion.update({
+    where: { id: version.id },
+    data: {
+      sectionsJson: JSON.stringify([...sections, newSection]),
+    },
+  });
+
+  revalidatePath(`/forms/${version.formTemplateId}`);
+  return { ok: true, section: newSection };
+}
+
 export async function addQuestionToVersionAction(input: {
   formVersionId: string;
   sectionId: string;
   code: string;
   label: string;
+  helpText?: string;
   type: string;
+  options?: string[];
+  optionsJson?: string;
   required: boolean;
   pillar?: string;
   sroiRole?: string;
@@ -155,7 +204,13 @@ export async function addQuestionToVersionAction(input: {
         order: version.questions.length + 1,
         code: input.code.trim().toLowerCase().replace(/\s+/g, "_"),
         label: input.label,
+        helpText: input.helpText?.trim() || null,
         type: input.type,
+        optionsJson:
+          input.optionsJson ??
+          (input.options && input.options.length > 0
+            ? JSON.stringify(input.options)
+            : null),
         required: input.required,
         pillar: input.pillar || null,
         sroiRole: input.sroiRole || null,

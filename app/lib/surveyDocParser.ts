@@ -1,5 +1,6 @@
 import * as XLSX from "xlsx";
 import mammoth from "mammoth";
+import { parseLpTjslSheets } from "./lpTjslParser";
 
 export interface ParserQuestionDef {
   code: string;
@@ -157,6 +158,17 @@ function extractEntriesFromSpreadsheet(buffer: Buffer): Array<[string, unknown]>
   const wb = XLSX.read(buffer, { type: "buffer" });
   const sheet = wb.Sheets[wb.SheetNames[0]];
   if (!sheet) return [];
+
+  const grid = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+    header: 1,
+    defval: "",
+  });
+  const lpParsed = parseLpTjslSheets([
+    { name: wb.SheetNames[0], grid },
+  ]);
+  if (lpParsed.transposedRespondents.length > 0) {
+    return Object.entries(lpParsed.transposedRespondents[0].fields);
+  }
 
   const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet);
   if (rows.length === 0) return [];

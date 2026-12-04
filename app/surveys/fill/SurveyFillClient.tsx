@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Save, Send, Eraser } from "lucide-react";
 import { toast } from "sonner";
 import { saveSurveyResponseAction } from "@/app/actions/survey";
+import { parseCompoundConfig } from "@/app/forms/compoundFieldPresets";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -29,7 +30,9 @@ interface QuestionDto {
   sectionId: string;
   code: string;
   label: string;
+  helpText?: string | null;
   type: string;
+  optionsJson?: string | null;
   required: boolean;
   unit: string | null;
 }
@@ -314,6 +317,106 @@ export function SurveyFillClient({
             <CardContent className="space-y-4">
               {qs.map((q) => {
                 const val = answers[q.code];
+
+                const compound = parseCompoundConfig(q.optionsJson);
+                if (
+                  compound &&
+                  (q.type === "multi_numeric" ||
+                    q.type === "before_after" ||
+                    q.type === "checkbox_with_inputs")
+                ) {
+                  const objVal =
+                    (val as Record<string, unknown> | undefined) ?? {};
+                  const isActive =
+                    q.type !== "checkbox_with_inputs" ||
+                    Boolean(objVal.selected);
+                  return (
+                    <div
+                      key={q.id}
+                      className="space-y-2.5 rounded-xl border border-border p-3.5"
+                    >
+                      <div>
+                        <Label className="text-sm font-medium">
+                          {q.label}
+                          {q.required && (
+                            <span className="text-destructive ml-1">*</span>
+                          )}
+                        </Label>
+                        {q.helpText && (
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            {q.helpText}
+                          </p>
+                        )}
+                      </div>
+
+                      {q.type === "checkbox_with_inputs" && (
+                        <div className="flex flex-wrap items-center gap-4 pt-1">
+                          <label className="flex items-center gap-2 text-xs cursor-pointer">
+                            <Checkbox
+                              checked={!objVal.selected}
+                              onCheckedChange={(checked) => {
+                                if (checked) {
+                                  setAnswer(q.code, { selected: false });
+                                }
+                              }}
+                            />
+                            <span>
+                              {compound.zeroOptionLabel || "Tidak ada (Rp 0)"}
+                            </span>
+                          </label>
+                          <label className="flex items-center gap-2 text-xs cursor-pointer font-medium">
+                            <Checkbox
+                              checked={Boolean(objVal.selected)}
+                              onCheckedChange={(checked) =>
+                                setAnswer(q.code, {
+                                  ...objVal,
+                                  selected: Boolean(checked),
+                                })
+                              }
+                            />
+                            <span>
+                              {compound.activeOptionLabel || "Ya, ada dampak"}
+                            </span>
+                          </label>
+                        </div>
+                      )}
+
+                      {isActive && (
+                        <div className="grid gap-2.5 sm:grid-cols-2 pt-1">
+                          {compound.subFields.map((sf) => (
+                            <div key={sf.key} className="space-y-1">
+                              <Label className="text-xs text-muted-foreground">
+                                {sf.label} {sf.unit ? `(${sf.unit})` : ""}
+                              </Label>
+                              <Input
+                                type={sf.inputType === "text" ? "text" : "number"}
+                                step="any"
+                                className="h-10 text-sm"
+                                placeholder={sf.unit || sf.label}
+                                value={String(objVal[sf.key] ?? "")}
+                                onChange={(e) =>
+                                  setAnswer(q.code, {
+                                    ...objVal,
+                                    selected:
+                                      q.type === "checkbox_with_inputs"
+                                        ? true
+                                        : objVal.selected,
+                                    [sf.key]:
+                                      sf.inputType === "text"
+                                        ? e.target.value
+                                        : e.target.value === ""
+                                          ? ""
+                                          : Number(e.target.value),
+                                  })
+                                }
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                }
 
                 if (q.type === "conditional_checkbox_currency") {
                   const objVal = (val as {

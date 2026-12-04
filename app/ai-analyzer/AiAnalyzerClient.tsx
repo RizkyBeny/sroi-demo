@@ -13,6 +13,7 @@ import {
   CheckCircle2,
   Circle,
   Loader2,
+  Camera,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
@@ -34,6 +35,7 @@ import {
   AI_ANALYZER_STORAGE_KEY,
   type SavedAiAnalysis,
 } from "./components/AiReportDocument";
+import { OcrPhotoPanel } from "./components/OcrPhotoPanel";
 
 const PIPELINE_STAGES = [
   {
@@ -49,7 +51,7 @@ const PIPELINE_STAGES = [
   {
     key: "calculating",
     title: "Mesin Hitung Deterministik",
-    desc: "Mengunci PV Manfaat, Investasi, Rasio SROI & Sensitivitas 3,5%",
+    desc: "Mengunci Gross → Deadweight → Net Outcome → PV (5,5%) & Rasio SROI",
   },
   {
     key: "writing",
@@ -65,11 +67,12 @@ const PIPELINE_STAGES = [
 
 export function AiAnalyzerClient() {
   const router = useRouter();
+  const [inputMode, setInputMode] = React.useState<"doc" | "ocr">("doc");
   const [files, setFiles] = React.useState<File[]>([]);
   const [programName, setProgramName] = React.useState("");
   const [totalInvestment, setTotalInvestment] = React.useState("");
-  const [horizonYears, setHorizonYears] = React.useState("5");
-  const [discountRatePct, setDiscountRatePct] = React.useState("10");
+  const [horizonYears, setHorizonYears] = React.useState("1");
+  const [discountRatePct, setDiscountRatePct] = React.useState("5.5");
   const [notes, setNotes] = React.useState("");
 
   const [analyzing, setAnalyzing] = React.useState(false);
@@ -131,9 +134,12 @@ export function AiAnalyzerClient() {
     e.target.value = "";
   }
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    if (files.length === 0) {
+  async function runAnalysisWithFiles(
+    targetFiles: File[],
+    overrideProgramName?: string,
+    overrideInvestmentIdr?: number
+  ) {
+    if (targetFiles.length === 0) {
       toast.error("Pilih minimal 1 dokumen survei (.xlsx, .csv, .docx, .pdf).");
       return;
     }
@@ -147,12 +153,16 @@ export function AiAnalyzerClient() {
 
     try {
       const fd = new FormData();
-      for (const f of files) {
+      for (const f of targetFiles) {
         fd.append("files", f);
       }
-      if (programName.trim()) fd.append("programName", programName.trim());
-      if (totalInvestment.trim())
+      const effProgramName = (overrideProgramName ?? programName).trim();
+      if (effProgramName) fd.append("programName", effProgramName);
+      if (overrideInvestmentIdr && overrideInvestmentIdr > 0) {
+        fd.append("totalInvestment", String(overrideInvestmentIdr));
+      } else if (totalInvestment.trim()) {
         fd.append("totalInvestment", totalInvestment.trim());
+      }
       if (horizonYears.trim()) fd.append("horizonYears", horizonYears.trim());
       if (discountRatePct.trim())
         fd.append("discountRatePct", discountRatePct.trim());
@@ -213,7 +223,7 @@ export function AiAnalyzerClient() {
       const entry: SavedAiAnalysis = {
         id,
         createdAt: new Date().toISOString(),
-        fileNames: files.map((f) => f.name),
+        fileNames: targetFiles.map((f) => f.name),
         analysis: finalAnalysis,
       };
       saveToHistory(entry);
@@ -226,13 +236,18 @@ export function AiAnalyzerClient() {
     }
   }
 
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    await runAnalysisWithFiles(files);
+  }
+
   const activeStageIdx = PIPELINE_STAGES.findIndex(
     (s) => s.key === progressState.stage
   );
 
   return (
     <div className="grid gap-4 lg:grid-cols-3">
-      <div className="lg:col-span-2 space-y-4">
+      <div className={inputMode === "ocr" ? "lg:col-span-3 space-y-4" : "lg:col-span-2 space-y-4"}>
         {/* Live Progress Card when Analyzing */}
         {analyzing && (
           <Card className="surface-card rounded-2xl border-primary/30 bg-primary/[0.03]">
@@ -289,18 +304,60 @@ export function AiAnalyzerClient() {
         )}
 
         <Card className="surface-card rounded-2xl">
-          <CardHeader>
-            <CardTitle className="text-base flex items-center gap-2">
-              <Sparkles className="size-4 text-primary" />
-              Unggah Dokumen Survei (Pipeline 2-Tahap + Mesin Deterministik)
-            </CardTitle>
-            <CardDescription>
-              Mendukung multi-file <strong>.xlsx, .csv, .docx, .pdf</strong>.
-              Prompt A memformulasi komponen, mesin kode mengunci angka SROI,
-              dan Prompt B menyusun laporan 13 bagian di halaman terpisah.
-            </CardDescription>
+          <CardHeader className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Sparkles className="size-4 text-primary" />
+                  {inputMode === "ocr"
+                    ? "Scan Foto Formulir Survei (OCR + DeepSeek)"
+                    : "Unggah Dokumen Survei (Pipeline 2-Tahap + Mesin Deterministik)"}
+                </CardTitle>
+                <CardDescription className="mt-1">
+                  {inputMode === "ocr"
+                    ? "Unggah 1 foto formulir kertas untuk dibaca oleh Tesseract.js, dirapikan DeepSeek, lalu Anda verifikasi sebelum analisis SROI."
+                    : "Mendukung multi-file .xlsx, .csv, .docx, .pdf. Prompt A memformulasi komponen, mesin kode mengunci angka SROI, dan Prompt B menyusun laporan 13 bagian."}
+                </CardDescription>
+              </div>
+              <div className="inline-flex rounded-xl bg-muted p-1 gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setInputMode("doc")}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
+                    inputMode === "doc"
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <Upload className="size-3.5" />
+                  Dokumen
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setInputMode("ocr")}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
+                    inputMode === "ocr"
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <Camera className="size-3.5" />
+                  Scan Foto (OCR)
+                </button>
+              </div>
+            </div>
           </CardHeader>
           <CardContent>
+            {inputMode === "ocr" ? (
+              <OcrPhotoPanel
+                disabled={analyzing}
+                onRunSroiAnalysis={(file, suggestedProgramName, bantuanInvestmentIdr) =>
+                  void runAnalysisWithFiles([file], suggestedProgramName, bantuanInvestmentIdr)
+                }
+              />
+            ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="rounded-xl border border-dashed border-border bg-muted/20 p-4 space-y-2.5">
                 <Label
@@ -424,11 +481,13 @@ export function AiAnalyzerClient() {
                 </Button>
               </div>
             </form>
+            )}
           </CardContent>
         </Card>
       </div>
 
-      {/* LocalStorage History */}
+      {/* LocalStorage History (hanya tampil pada mode Dokumen agar OCR side-by-side lega) */}
+      {inputMode === "doc" && (
       <Card className="surface-card rounded-2xl h-fit">
         <CardHeader>
           <CardTitle className="text-base">
@@ -484,6 +543,7 @@ export function AiAnalyzerClient() {
           )}
         </CardContent>
       </Card>
+      )}
     </div>
   );
 }

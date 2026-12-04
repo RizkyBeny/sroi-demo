@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useTheme } from "next-themes";
+import { useTheme } from "@/app/components/ThemeProvider";
 import {
   LayoutDashboard,
   FolderKanban,
@@ -217,9 +217,9 @@ export function AppShell({
   );
 
   return (
-    <div className="min-h-screen flex bg-background">
+    <div className="min-h-screen lg:h-dvh lg:overflow-hidden flex bg-background">
       {/* Desktop Sidebar */}
-      <aside className="no-print hidden lg:flex lg:w-64 lg:flex-col lg:sticky lg:top-0 lg:h-screen border-r border-sidebar-border bg-sidebar shrink-0">
+      <aside className="no-print hidden lg:flex lg:w-64 lg:flex-col lg:h-full border-r border-sidebar-border bg-sidebar shrink-0">
         <div className="h-14 flex items-center gap-2.5 px-4 border-b border-sidebar-border">
           <div className="size-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center border border-primary/20">
             <Sprout className="size-4" strokeWidth={2} />
@@ -253,7 +253,7 @@ export function AppShell({
       </aside>
 
       {/* Main Column */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 lg:h-full lg:overflow-y-auto">
         {/* Topbar */}
         <header className="no-print h-14 border-b border-border bg-card/80 backdrop-blur-sm sticky top-0 z-30 flex items-center justify-between px-4 lg:px-6 gap-3">
           <div className="flex items-center gap-2">

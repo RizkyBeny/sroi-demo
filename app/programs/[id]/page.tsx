@@ -45,11 +45,13 @@ import {
 } from "@/lib/formatters";
 import { ProgramSroiClient } from "./ProgramSroiClient";
 import { MonitoringClient } from "./monitoring/MonitoringClient";
+import { SroiRatioTooltip, SroiPvTooltip } from "@/app/components/SroiRatioTooltip";
 import {
   EditProgramDialog,
   AddWaveDialog,
   AssignMemberDialog,
 } from "./ProgramActionsDialogs";
+import { LpTjslStagesPanel } from "./LpTjslStagesPanel";
 
 type ProgramTab = "overview" | "monitoring" | "reports" | "sroi";
 
@@ -106,6 +108,11 @@ export default async function ProgramDetailPage({
           },
         },
         sroiModels: { orderBy: { version: "desc" }, take: 1 },
+        stakeholderGroups: { orderBy: { name: "asc" } },
+        impactItems: {
+          include: { stakeholderGroup: { select: { name: true } } },
+          orderBy: { createdAt: "asc" },
+        },
         sroiResults: {
           orderBy: { calculatedAt: "desc" },
           include: {
@@ -344,8 +351,15 @@ export default async function ProgramDetailPage({
 
           <Card className="surface-card rounded-2xl">
             <CardHeader className="pb-2">
-              <CardDescription className="text-xs">
+              <CardDescription className="text-xs inline-flex items-center gap-1">
                 Rasio SROI Terbaru
+                {latestOverall && (
+                  <SroiRatioTooltip
+                    pvBenefit={latestOverall.totalSocialValuePv}
+                    investment={latestOverall.totalInvestment}
+                    ratio={latestOverall.sroiRatio}
+                  />
+                )}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -928,6 +942,38 @@ export default async function ProgramDetailPage({
         {/* TAB 4: ANALISIS & PENERBITAN SROI */}
         {activeTab === "sroi" && (
           <div className="space-y-6">
+            <LpTjslStagesPanel
+              programId={program.id}
+              programInvestment={program.totalInvestment}
+              discountRate={model?.discountRate ?? 0.055}
+              stakeholders={program.stakeholderGroups.map((sg) => ({
+                id: sg.id,
+                name: sg.name,
+                code: sg.code,
+                category: sg.category,
+                pic: sg.pic,
+                investmentAllocation: sg.investmentAllocation,
+              }))}
+              impactItems={program.impactItems.map((it) => ({
+                id: it.id,
+                stakeholderGroupId: it.stakeholderGroupId,
+                stakeholderName: it.stakeholderGroup.name,
+                roleInProgram: it.roleInProgram,
+                impactDescription: it.impactDescription,
+                approach: it.approach,
+                monetizationType: it.monetizationType,
+                monetizationFormula: it.monetizationFormula,
+                informationSource: it.informationSource,
+                beforeValue: it.beforeValue,
+                afterValue: it.afterValue,
+                grossOutcome: it.grossOutcome,
+                deadweightPct: it.deadweightPct,
+                attributionPct: it.attributionPct,
+                displacementIdr: it.displacementIdr,
+              }))}
+              canWrite={canWriteProgram}
+            />
+
             {model && (
               <ProgramSroiClient
                 programId={program.id}
@@ -965,9 +1011,14 @@ export default async function ProgramDetailPage({
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   <Card className="surface-card rounded-2xl">
                     <CardHeader className="pb-2">
-                      <CardDescription className="text-xs">
+                      <CardDescription className="text-xs inline-flex items-center gap-1">
                         Rasio SROI{" "}
                         {selectedWave ? `(${selectedWave.name})` : "(Gabungan)"}
+                        <SroiRatioTooltip
+                          pvBenefit={activeSroiResult.totalSocialValuePv}
+                          investment={activeSroiResult.totalInvestment}
+                          ratio={activeSroiResult.sroiRatio}
+                        />
                       </CardDescription>
                     </CardHeader>
                     <CardContent>
@@ -994,8 +1045,17 @@ export default async function ProgramDetailPage({
 
                   <Card className="surface-card rounded-2xl">
                     <CardHeader className="pb-2">
-                      <CardDescription className="text-xs">
+                      <CardDescription className="text-xs inline-flex items-center gap-1">
                         Nilai Sosial Diciptakan (PV)
+                        <SroiPvTooltip
+                          pvBenefit={activeSroiResult.totalSocialValuePv}
+                          horizonYears={model?.horizonYears}
+                          discountRatePct={
+                            model
+                              ? Number((model.discountRate * 100).toFixed(1))
+                              : undefined
+                          }
+                        />
                       </CardDescription>
                     </CardHeader>
                     <CardContent>

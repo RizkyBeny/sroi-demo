@@ -248,8 +248,34 @@ export function ProgramSroiClient(props: ModelProps) {
                   onChange={(e) => setDiscountRatePct(e.target.value)}
                   disabled={!props.canCalculate}
                 />
+                {props.canCalculate && (
+                  <div className="flex flex-wrap gap-1 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setDiscountRatePct("5.5")}
+                      className={`rounded px-1.5 py-0.5 text-[10px] border transition-colors ${
+                        discountRatePct === "5.5"
+                          ? "bg-primary/10 border-primary/40 text-primary font-medium"
+                          : "border-border text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      5,5% (TJSL)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDiscountRatePct("10")}
+                      className={`rounded px-1.5 py-0.5 text-[10px] border transition-colors ${
+                        discountRatePct === "10"
+                          ? "bg-primary/10 border-primary/40 text-primary font-medium"
+                          : "border-border text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      10% (Konservatif)
+                    </button>
+                  </div>
+                )}
                 <p className="text-[11px] leading-relaxed text-muted-foreground">
-                  Penyesuaian nilai uang masa depan ke saat ini (umum: 5–10%).
+                  Diskonto nilai masa depan (TJSL: 5,5%, Konservatif: 10%).
                 </p>
               </div>
 

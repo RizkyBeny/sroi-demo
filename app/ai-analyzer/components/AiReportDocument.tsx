@@ -28,6 +28,12 @@ import {
   formatIDRCompact,
   formatSroiRatio,
 } from "@/lib/formatters";
+import {
+  FormulaInfoTooltip,
+  SroiInvestmentTooltip,
+  SroiPvTooltip,
+  SroiRatioTooltip,
+} from "@/app/components/SroiRatioTooltip";
 
 export interface SavedAiAnalysis {
   id: string;
@@ -292,7 +298,14 @@ export function AiReportDocument({
           <CardContent className="space-y-4 text-xs">
             <div className="grid gap-3 sm:grid-cols-4">
               <div className="rounded-xl bg-muted/50 p-3">
-                <span className="text-muted-foreground">Rasio SROI</span>
+                <span className="text-muted-foreground inline-flex items-center gap-1">
+                  Rasio SROI
+                  <SroiRatioTooltip
+                    pvBenefit={sroi.totals.pv_benefit_idr}
+                    investment={sroi.totals.investment_idr}
+                    ratio={sroi.totals.sroi_ratio}
+                  />
+                </span>
                 <p className="text-base font-bold text-primary tabular-nums mt-0.5">
                   {formatSroiRatio(
                     sroi.totals.sroi_ratio,
@@ -301,13 +314,29 @@ export function AiReportDocument({
                 </p>
               </div>
               <div className="rounded-xl bg-muted/50 p-3">
-                <span className="text-muted-foreground">PV Manfaat</span>
+                <span className="text-muted-foreground inline-flex items-center gap-1">
+                  PV Manfaat
+                  <SroiPvTooltip
+                    pvBenefit={sroi.totals.pv_benefit_idr}
+                    netOutcome={sroi.totals.net_outcome_idr}
+                    horizonYears={sroi.parameters.horizon_years}
+                    discountRatePct={Number(
+                      (sroi.parameters.discount_rate * 100).toFixed(2)
+                    )}
+                  />
+                </span>
                 <p className="text-base font-bold tabular-nums mt-0.5">
                   {formatIDRCompact(sroi.totals.pv_benefit_idr)}
                 </p>
               </div>
               <div className="rounded-xl bg-muted/50 p-3">
-                <span className="text-muted-foreground">Investasi (PV_I)</span>
+                <span className="text-muted-foreground inline-flex items-center gap-1">
+                  Investasi (PV_I)
+                  <SroiInvestmentTooltip
+                    investment={sroi.totals.investment_idr}
+                    components={sroi.investment_lines ?? spec.investment.components}
+                  />
+                </span>
                 <p className="text-base font-bold tabular-nums mt-0.5">
                   {formatIDRCompact(sroi.totals.investment_idr)}
                 </p>
@@ -380,8 +409,13 @@ export function AiReportDocument({
           {/* Key SROI Highlights Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-3">
             <div className="rounded-xl bg-primary/10 border border-primary/20 p-3">
-              <span className="text-[11px] text-muted-foreground font-medium">
+              <span className="text-[11px] text-muted-foreground font-medium inline-flex items-center gap-1">
                 Rasio SROI
+                <SroiRatioTooltip
+                  pvBenefit={sroi.totals.pv_benefit_idr}
+                  investment={sroi.totals.investment_idr}
+                  ratio={sroi.totals.sroi_ratio}
+                />
               </span>
               <p className="text-xl font-bold text-primary tabular-nums mt-0.5">
                 {formatSroiRatio(
@@ -391,16 +425,28 @@ export function AiReportDocument({
               </p>
             </div>
             <div className="rounded-xl bg-muted/40 border border-border p-3">
-              <span className="text-[11px] text-muted-foreground font-medium">
+              <span className="text-[11px] text-muted-foreground font-medium inline-flex items-center gap-1">
                 Nilai Sosial (PV)
+                <SroiPvTooltip
+                  pvBenefit={sroi.totals.pv_benefit_idr}
+                  netOutcome={sroi.totals.net_outcome_idr}
+                  horizonYears={sroi.parameters.horizon_years}
+                  discountRatePct={Number(
+                    (sroi.parameters.discount_rate * 100).toFixed(2)
+                  )}
+                />
               </span>
               <p className="text-base font-bold tabular-nums mt-1">
                 {formatIDRCompact(sroi.totals.pv_benefit_idr)}
               </p>
             </div>
             <div className="rounded-xl bg-muted/40 border border-border p-3">
-              <span className="text-[11px] text-muted-foreground font-medium">
+              <span className="text-[11px] text-muted-foreground font-medium inline-flex items-center gap-1">
                 Total Investasi
+                <SroiInvestmentTooltip
+                  investment={sroi.totals.investment_idr}
+                  components={sroi.investment_lines ?? spec.investment.components}
+                />
               </span>
               <p className="text-base font-bold tabular-nums mt-1">
                 {formatIDRCompact(sroi.totals.investment_idr)}
@@ -526,23 +572,176 @@ export function AiReportDocument({
                           TOTAL SROI
                         </td>
                         <td className="px-3 py-2.5 text-right tabular-nums align-top">
-                          {formatIDR(sroi.totals.investment_idr)}
+                          <span className="inline-flex items-center justify-end gap-1">
+                            {formatIDR(sroi.totals.investment_idr)}
+                            <SroiInvestmentTooltip
+                              investment={sroi.totals.investment_idr}
+                              components={sroi.investment_lines ?? spec.investment.components}
+                            />
+                          </span>
                         </td>
                         <td className="px-3 py-2.5 text-right tabular-nums align-top">
-                          {formatIDR(sroi.totals.pv_benefit_idr)}
+                          <span className="inline-flex items-center justify-end gap-1">
+                            {formatIDR(sroi.totals.pv_benefit_idr)}
+                            <SroiPvTooltip
+                              pvBenefit={sroi.totals.pv_benefit_idr}
+                              netOutcome={sroi.totals.net_outcome_idr}
+                              horizonYears={sroi.parameters.horizon_years}
+                              discountRatePct={Number(
+                                (sroi.parameters.discount_rate * 100).toFixed(2)
+                              )}
+                            />
+                          </span>
                         </td>
                         <td
                           colSpan={2}
                           className="px-3 py-2.5 text-right tabular-nums text-primary align-top"
                         >
-                          {ratioFormatted} : 1 (Net SROI:{" "}
-                          {sroi.totals.net_sroi.toFixed(2).replace(".", ",")} :
-                          1)
+                          <span className="inline-flex items-center justify-end gap-1 flex-wrap">
+                            <span>
+                              {ratioFormatted} : 1 (Net SROI:{" "}
+                              {sroi.totals.net_sroi.toFixed(2).replace(".", ",")} : 1)
+                            </span>
+                            <FormulaInfoTooltip
+                              ariaLabel="Penjelasan rumus Rasio SROI & Net SROI"
+                              title="Rumus Rasio SROI & Net SROI"
+                              formula="SROI = PV ÷ Input | Net SROI = (PV − Input) ÷ Input"
+                              substitution={`${formatIDRCompact(sroi.totals.pv_benefit_idr)} ÷ ${formatIDRCompact(sroi.totals.investment_idr)} = ${ratioFormatted} : 1 (Net: ${sroi.totals.net_sroi.toFixed(2).replace(".", ",")} : 1)`}
+                              description={`NPV = ${formatIDR(sroi.totals.npv_idr)}`}
+                            />
+                          </span>
                         </td>
                       </tr>
                     </tbody>
                   </table>
                 </div>
+
+                {/* Tabel Rincian LP-TJSL-SROI-04: Gross -> Deadweight -> Net Outcome -> PV */}
+                {sroi.outcome_lines && sroi.outcome_lines.length > 0 && (
+                  <div className="space-y-2 pt-3">
+                    <h3 className="text-sm font-semibold text-foreground">
+                      Rincian Pemberian Nilai &amp; Sumber Perhitungan (LP-TJSL-SROI-04)
+                    </h3>
+                    <div className="rounded-xl border border-border overflow-hidden">
+                      <table className="w-full table-fixed border-collapse text-xs">
+                        <thead className="bg-muted/70 text-foreground">
+                          <tr>
+                            <th className="w-[26%] px-3 py-2 text-left font-semibold align-top">
+                              Uraian Outcome
+                            </th>
+                            <th className="w-[18%] px-3 py-2 text-right font-semibold align-top">
+                              Gross Outcome
+                            </th>
+                            <th className="w-[18%] px-3 py-2 text-right font-semibold align-top">
+                              Setelah Deadweight
+                            </th>
+                            <th className="w-[19%] px-3 py-2 text-right font-semibold align-top">
+                              Net Outcome (Atribusi)
+                            </th>
+                            <th className="w-[19%] px-3 py-2 text-right font-semibold align-top">
+                              PV (r = {Number((sroi.parameters.discount_rate * 100).toFixed(2)).toString().replace(".", ",")}%)
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {sroi.outcome_lines.map((line) => {
+                            const dwPct = Math.round(line.deadweight_rate * 100);
+                            const attrPct = Math.round(line.attribution_rate * 100);
+                            const rPct = Number((line.discount_rate * 100).toFixed(2))
+                              .toString()
+                              .replace(".", ",");
+                            return (
+                              <tr key={line.id} className="hover:bg-muted/30">
+                                <td className="px-3 py-2 align-top break-words">
+                                  <div className="font-medium text-foreground">
+                                    {line.indicator}
+                                  </div>
+                                  <div className="text-[11px] text-muted-foreground">
+                                    {line.stakeholder_name}
+                                  </div>
+                                </td>
+                                <td className="px-3 py-2 text-right tabular-nums align-top">
+                                  <span className="inline-flex items-center justify-end gap-1">
+                                    {formatIDR(line.gross_outcome_idr)}
+                                    <FormulaInfoTooltip
+                                      ariaLabel={`Sumber Gross Outcome ${line.indicator}`}
+                                      title="Asal Gross Outcome"
+                                      formula="Gross Outcome = Nilai manfaat bruto per tahun"
+                                      substitution={formatIDR(line.gross_outcome_idr)}
+                                      sourceNote={
+                                        line.source_note
+                                          ? `${line.valuation_source} — ${line.source_note}`
+                                          : line.valuation_source
+                                      }
+                                    />
+                                  </span>
+                                </td>
+                                <td className="px-3 py-2 text-right tabular-nums align-top">
+                                  <span className="inline-flex items-center justify-end gap-1">
+                                    {formatIDR(line.after_deadweight_idr)}
+                                    <FormulaInfoTooltip
+                                      ariaLabel={`Rumus Setelah Deadweight ${line.indicator}`}
+                                      title={`Setelah Deadweight (${dwPct}%)`}
+                                      formula="Setelah DW = Gross Outcome × (1 − DW%)"
+                                      substitution={`${formatIDRCompact(line.gross_outcome_idr)} × (1 − ${dwPct}%) = ${formatIDRCompact(line.after_deadweight_idr)}`}
+                                    />
+                                  </span>
+                                </td>
+                                <td className="px-3 py-2 text-right tabular-nums align-top">
+                                  <span className="inline-flex items-center justify-end gap-1">
+                                    {formatIDR(line.net_outcome_idr)}
+                                    <FormulaInfoTooltip
+                                      ariaLabel={`Rumus Net Outcome ${line.indicator}`}
+                                      title={`Net Outcome (Setelah Atribusi ${attrPct}%)`}
+                                      formula="Net Outcome = Setelah DW × (1 − Atribusi%)"
+                                      substitution={`${formatIDRCompact(line.after_deadweight_idr)} × (1 − ${attrPct}%) = ${formatIDRCompact(line.net_outcome_idr)}`}
+                                    />
+                                  </span>
+                                </td>
+                                <td className="px-3 py-2 text-right tabular-nums font-semibold align-top">
+                                  <span className="inline-flex items-center justify-end gap-1">
+                                    {formatIDR(line.pv_idr)}
+                                    <FormulaInfoTooltip
+                                      ariaLabel={`Rumus PV ${line.indicator}`}
+                                      title="Present Value (PV)"
+                                      formula={
+                                        line.horizon_years === 1
+                                          ? "PV = Net Outcome ÷ (1 + r)"
+                                          : "PV = ∑ [ Net Outcome ÷ (1 + r)^t ]"
+                                      }
+                                      substitution={
+                                        line.horizon_years === 1
+                                          ? `${formatIDRCompact(line.net_outcome_idr)} ÷ (1 + ${rPct}%) = ${formatIDRCompact(line.pv_idr)}`
+                                          : `${formatIDRCompact(line.net_outcome_idr)} selama ${line.horizon_years} thn (r=${rPct}%) = ${formatIDRCompact(line.pv_idr)}`
+                                      }
+                                    />
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                          <tr className="bg-muted/50 font-semibold">
+                            <td className="px-3 py-2 align-top">
+                              Total Outcome
+                            </td>
+                            <td className="px-3 py-2 text-right tabular-nums align-top">
+                              {formatIDR(sroi.totals.gross_outcome_idr ?? 0)}
+                            </td>
+                            <td className="px-3 py-2 text-right tabular-nums align-top">
+                              {formatIDR(sroi.totals.after_deadweight_idr ?? 0)}
+                            </td>
+                            <td className="px-3 py-2 text-right tabular-nums align-top">
+                              {formatIDR(sroi.totals.net_outcome_idr ?? 0)}
+                            </td>
+                            <td className="px-3 py-2 text-right tabular-nums text-primary align-top">
+                              {formatIDR(sroi.totals.pv_benefit_idr)}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 

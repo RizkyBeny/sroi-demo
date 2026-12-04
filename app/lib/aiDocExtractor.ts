@@ -2,6 +2,10 @@ import * as XLSX from "xlsx";
 import mammoth from "mammoth";
 import { extractText } from "unpdf";
 import { parseIndonesianNumber } from "./surveyDocParser";
+import {
+  formatLpTjslSummaryForAi,
+  parseLpTjslSheets,
+} from "./lpTjslParser";
 
 export interface ExtractedDocResult {
   combinedText: string;
@@ -73,8 +77,14 @@ async function extractSingleFile(
   if (ext === "xlsx" || ext === "xls" || ext === "csv") {
     const wb = XLSX.read(buffer, { type: "buffer" });
     const parts: string[] = [];
+    const sheetGrids: Array<{ name: string; grid: unknown[][] }> = [];
     for (const sheetName of wb.SheetNames) {
       const sheet = wb.Sheets[sheetName];
+      const grid = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
+        header: 1,
+        defval: "",
+      });
+      sheetGrids.push({ name: sheetName, grid });
       const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, {
         defval: "",
       });
@@ -92,6 +102,10 @@ async function extractSingleFile(
         );
       }
     }
+    const lpParsed = parseLpTjslSheets(sheetGrids);
+    if (lpParsed.isLpTjsl) {
+      parts.unshift(formatLpTjslSummaryForAi(lpParsed));
+    }
     return { text: parts.join("\n\n"), fileType: ext.toUpperCase() };
   }
 
@@ -107,8 +121,12 @@ async function extractSingleFile(
     return { text: String(text ?? "").trim(), fileType: "PDF" };
   }
 
+  if (ext === "txt") {
+    return { text: buffer.toString("utf-8").trim(), fileType: "TXT" };
+  }
+
   throw new Error(
-    `Format file "${fileName}" tidak didukung. Gunakan .xlsx, .csv, .docx, atau .pdf.`
+    `Format file "${fileName}" tidak didukung. Gunakan .xlsx, .csv, .docx, .pdf, atau .txt.`
   );
 }
 

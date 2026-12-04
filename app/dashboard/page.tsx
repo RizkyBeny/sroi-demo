@@ -37,6 +37,7 @@ import {
   formatSroiRatio,
 } from "@/lib/formatters";
 import { DashboardCharts } from "./DashboardCharts";
+import { SroiRatioTooltip, SroiPvTooltip } from "@/app/components/SroiRatioTooltip";
 
 export default async function DashboardPage() {
   const session = await requireSession();
@@ -187,8 +188,13 @@ export default async function DashboardPage() {
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
           <Card className="surface-card rounded-2xl border-primary/25 flex flex-col justify-between">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardDescription className="text-[13px] font-medium text-foreground/75">
+              <CardDescription className="text-[13px] font-medium text-foreground/75 inline-flex items-center gap-1">
                 Pengembalian Sosial (SROI)
+                <SroiRatioTooltip
+                  pvBenefit={aggregateSocialPv}
+                  investment={aggregateInvestment}
+                  ratio={aggregateRatio}
+                />
               </CardDescription>
               <div className="size-8 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
                 <TrendingUp className="size-4" />
@@ -220,8 +226,9 @@ export default async function DashboardPage() {
 
           <Card className="surface-card rounded-2xl flex flex-col justify-between">
             <CardHeader className="flex flex-row items-center justify-between pb-2">
-              <CardDescription className="text-[13px] font-medium text-foreground/75">
+              <CardDescription className="text-[13px] font-medium text-foreground/75 inline-flex items-center gap-1">
                 Total Manfaat Sosial
+                <SroiPvTooltip pvBenefit={aggregateSocialPv} />
               </CardDescription>
               <div className="size-8 rounded-lg bg-emerald-500/10 text-emerald-600 flex items-center justify-center">
                 <CheckCircle2 className="size-4" />

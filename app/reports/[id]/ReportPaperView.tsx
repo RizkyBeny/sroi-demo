@@ -26,6 +26,7 @@ import {
   formatSroiRatio,
 } from "@/lib/formatters";
 import { ReportPrintButtons } from "./ReportPrintButtons";
+import { SroiRatioTooltip, SroiPvTooltip } from "@/app/components/SroiRatioTooltip";
 
 export interface ReportSnapshotData {
   organization: { name: string; address?: string };
@@ -175,6 +176,11 @@ export function ReportPaperView({
         <ReportPrintButtons
           reportId={reportId}
           title={title}
+          programName={snap.program.name}
+          totalInvestment={snap.result.totalInvestment}
+          totalSocialValuePv={snap.result.totalSocialValuePv}
+          sroiRatio={snap.result.sroiRatio}
+          discountRate={snap.model.discountRate}
           lines={snap.result.lines}
           isPrintMode={isPrintMode}
         />
@@ -208,7 +214,14 @@ export function ReportPaperView({
           <CardContent className="space-y-3 text-xs">
             <div className="grid gap-3 sm:grid-cols-4">
               <div className="rounded-xl bg-muted/50 p-3">
-                <span className="text-muted-foreground">Rasio SROI</span>
+                <span className="text-muted-foreground inline-flex items-center gap-1">
+                  Rasio SROI
+                  <SroiRatioTooltip
+                    pvBenefit={snap.result.totalSocialValuePv}
+                    investment={snap.result.totalInvestment}
+                    ratio={snap.result.sroiRatio}
+                  />
+                </span>
                 <p className="text-base font-bold text-primary tabular-nums mt-0.5">
                   {formatSroiRatio(
                     snap.result.sroiRatio,
@@ -289,8 +302,13 @@ export function ReportPaperView({
           {/* Key SROI Highlights Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-3">
             <div className="rounded-xl bg-primary/10 border border-primary/20 p-3">
-              <span className="text-[11px] text-muted-foreground font-medium">
+              <span className="text-[11px] text-muted-foreground font-medium inline-flex items-center gap-1">
                 Rasio SROI
+                <SroiRatioTooltip
+                  pvBenefit={snap.result.totalSocialValuePv}
+                  investment={snap.result.totalInvestment}
+                  ratio={snap.result.sroiRatio}
+                />
               </span>
               <p className="text-xl font-bold text-primary tabular-nums mt-0.5">
                 {formatSroiRatio(
@@ -300,8 +318,15 @@ export function ReportPaperView({
               </p>
             </div>
             <div className="rounded-xl bg-muted/40 border border-border p-3">
-              <span className="text-[11px] text-muted-foreground font-medium">
+              <span className="text-[11px] text-muted-foreground font-medium inline-flex items-center gap-1">
                 Nilai Sosial (PV)
+                <SroiPvTooltip
+                  pvBenefit={snap.result.totalSocialValuePv}
+                  horizonYears={snap.model.horizonYears}
+                  discountRatePct={Number(
+                    (snap.model.discountRate * 100).toFixed(1)
+                  )}
+                />
               </span>
               <p className="text-base font-bold tabular-nums mt-1">
                 {formatIDRCompact(snap.result.totalSocialValuePv)}
