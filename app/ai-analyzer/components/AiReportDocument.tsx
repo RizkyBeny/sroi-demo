@@ -4,8 +4,12 @@ import * as React from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
+  BookOpen,
   CheckCircle2,
   ExternalLink,
+  FileDown,
+  FileText,
+  Loader2,
   Lock,
   Printer,
   ShieldCheck,
@@ -13,6 +17,7 @@ import {
   AlertTriangle,
 } from "lucide-react";
 import type { TwoStageAiSroiResult } from "@/app/lib/deepseekSroi";
+import type { SavedFullReport } from "@/app/lib/fullReport/narrative";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -34,12 +39,23 @@ import {
   SroiPvTooltip,
   SroiRatioTooltip,
 } from "@/app/components/SroiRatioTooltip";
+import { reportMarkdownToBlocks, splitBoldSegments } from "@/app/lib/reportText/markdownBlocks";
+import {
+  SAMPLE_COVERAGE_HEADING,
+  sampleCoverage,
+  sampleCoverageNote,
+  sampleCoverageShort,
+} from "@/app/lib/reportExport/sampleCoverage";
+import { manualAdjustmentNotes } from "@/app/lib/reportExport/reportModel";
+import { toast } from "sonner";
 
 export interface SavedAiAnalysis {
   id: string;
   createdAt: string;
   fileNames: string[];
   analysis: TwoStageAiSroiResult;
+  /** Narasi Full Report (format laporan resmi) yang sudah digenerate, bila ada. */
+  fullReport?: SavedFullReport;
 }
 
 export const AI_ANALYZER_STORAGE_KEY = "sroi_ai_mvp_v2_history";
@@ -74,106 +90,73 @@ function renderHighlightedInline(text: string): React.ReactNode[] {
 
 /**
  * Renders markdown text into structured paragraphs, subheadings, and highlighted bullet/numbered lists.
+ * Paragraf panjang (laporan lama) otomatis dipecah menjadi bullet point via reportMarkdownToBlocks.
  */
 function MarkdownReportBlock({ content }: { content: string }) {
-  const lines = content.split(/\r?\n/);
-  const blocks: React.ReactNode[] = [];
-  let listItems: { ordered: boolean; items: string[] } | null = null;
+  const blocks = reportMarkdownToBlocks(content);
 
-  const flushList = (keyPrefix: string) => {
-    if (!listItems) return;
-    if (listItems.ordered) {
-      blocks.push(
-        <ol
-          key={`${keyPrefix}-ol`}
-          className="list-decimal pl-5 space-y-1.5 text-sm leading-relaxed text-foreground/90 marker:font-semibold marker:text-primary"
-        >
-          {listItems.items.map((it, i) => (
-            <li key={i} className="pl-1">
-              {renderHighlightedInline(it)}
-            </li>
-          ))}
-        </ol>
-      );
-    } else {
-      blocks.push(
-        <ul
-          key={`${keyPrefix}-ul`}
-          className="list-disc pl-5 space-y-1.5 text-sm leading-relaxed text-foreground/90 marker:text-primary"
-        >
-          {listItems.items.map((it, i) => (
-            <li key={i} className="pl-1">
-              {renderHighlightedInline(it)}
-            </li>
-          ))}
-        </ul>
-      );
-    }
-    listItems = null;
-  };
-
-  lines.forEach((rawLine, idx) => {
-    const line = rawLine.trim();
-    if (!line) {
-      flushList(`empty-${idx}`);
-      return;
-    }
-
-    const bulletMatch = line.match(/^[-*•]\s+(.+)$/);
-    if (bulletMatch) {
-      if (!listItems || listItems.ordered) {
-        flushList(`sw-${idx}`);
-        listItems = { ordered: false, items: [] };
-      }
-      listItems.items.push(bulletMatch[1]);
-      return;
-    }
-
-    const numMatch = line.match(/^\d+[.)]\s+(.+)$/);
-    if (numMatch) {
-      if (!listItems || !listItems.ordered) {
-        flushList(`sw-${idx}`);
-        listItems = { ordered: true, items: [] };
-      }
-      listItems.items.push(numMatch[1]);
-      return;
-    }
-
-    flushList(`p-${idx}`);
-
-    const headingMatch = line.match(/^#{2,4}\s+(.+)$/);
-    if (headingMatch) {
-      blocks.push(
-        <h3
-          key={`h-${idx}`}
-          className="text-sm font-semibold text-primary pt-1"
-        >
-          {headingMatch[1].replace(/\*\*/g, "")}
-        </h3>
-      );
-      return;
-    }
-
-    blocks.push(
-      <p key={`p-${idx}`} className="text-sm leading-relaxed text-foreground/90">
-        {renderHighlightedInline(line)}
-      </p>
-    );
-  });
-
-  flushList("end");
-  return <div className="space-y-2.5">{blocks}</div>;
+  return (
+    <div className="space-y-2.5">
+      {blocks.map((block, idx) => {
+        if (block.type === "heading") {
+          return (
+            <h3 key={idx} className="text-sm font-semibold text-primary pt-1">
+              {block.text}
+            </h3>
+          );
+        }
+        if (block.type === "paragraph") {
+          return (
+            <p key={idx} className="text-sm leading-relaxed text-foreground/90">
+              {renderHighlightedInline(block.text)}
+            </p>
+          );
+        }
+        if (block.type === "ol") {
+          return (
+            <ol
+              key={idx}
+              className="list-decimal pl-5 space-y-1.5 text-sm leading-relaxed text-foreground/90 marker:font-semibold marker:text-primary"
+            >
+              {block.items.map((it, i) => (
+                <li key={i} className="pl-1">
+                  {renderHighlightedInline(it)}
+                </li>
+              ))}
+            </ol>
+          );
+        }
+        return (
+          <ul
+            key={idx}
+            className="list-disc pl-5 space-y-1.5 text-sm leading-relaxed text-foreground/90 marker:text-primary"
+          >
+            {block.items.map((it, i) => (
+              <li key={i} className="pl-1">
+                {renderHighlightedInline(it)}
+              </li>
+            ))}
+          </ul>
+        );
+      })}
+    </div>
+  );
 }
 
 export function AiReportDocument({
   reportId,
   isPrintMode = false,
+  gdocExportEnabled = false,
 }: {
   reportId: string;
   isPrintMode?: boolean;
+  /** Tampilkan tombol ekspor Google Docs (env Google Drive sudah dikonfigurasi di server). */
+  gdocExportEnabled?: boolean;
 }) {
   const [item, setItem] = React.useState<SavedAiAnalysis | null>(null);
   const [loaded, setLoaded] = React.useState(false);
+  const [exportingGdoc, setExportingGdoc] = React.useState(false);
+  const [exportingDocx, setExportingDocx] = React.useState(false);
 
   React.useEffect(() => {
     try {
@@ -189,6 +172,63 @@ export function AiReportDocument({
       setLoaded(true);
     }
   }, [reportId]);
+
+  async function downloadDocx(report: SavedAiAnalysis) {
+    setExportingDocx(true);
+    try {
+      // Dimuat saat dibutuhkan agar library docx tidak membebani halaman laporan.
+      const { buildReportDocxBlob, buildDocxFileName } = await import(
+        "@/app/lib/docxExport/buildReportDocx"
+      );
+      const blob = await buildReportDocxBlob(report);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = buildDocxFileName(report);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast.success("File .docx berhasil diunduh.");
+    } catch (err) {
+      console.error("[docxExport]", err);
+      toast.error("Gagal membuat file .docx dari laporan ini.");
+    } finally {
+      setExportingDocx(false);
+    }
+  }
+
+  async function exportToGoogleDocs(report: SavedAiAnalysis) {
+    setExportingGdoc(true);
+    try {
+      const res = await fetch("/api/ai-analyzer/export-gdoc", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(report),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        url?: string;
+        error?: string;
+      };
+      if (!res.ok || !data.url) {
+        throw new Error(data.error || "Gagal mengekspor laporan ke Google Docs.");
+      }
+      const url = data.url;
+      toast.success("Laporan berhasil diekspor ke Google Docs.", {
+        duration: 10000,
+        action: {
+          label: "Buka di Google Docs",
+          onClick: () => window.open(url, "_blank", "noopener,noreferrer"),
+        },
+      });
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Gagal mengekspor laporan ke Google Docs."
+      );
+    } finally {
+      setExportingGdoc(false);
+    }
+  }
 
   if (!loaded) {
     return (
@@ -242,7 +282,15 @@ export function AiReportDocument({
           </span>
         )}
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {!isPrintMode && (
+            <Link href={`/ai-analyzer/report/${item.id}/full`}>
+              <Button variant="outline" size="sm">
+                <BookOpen className="size-4 mr-1.5" />
+                Full Report
+              </Button>
+            </Link>
+          )}
           {!isPrintMode && (
             <Button
               variant="outline"
@@ -257,6 +305,36 @@ export function AiReportDocument({
             >
               <ExternalLink className="size-4 mr-1.5" />
               Buka Tab Cetak
+            </Button>
+          )}
+          {!isPrintMode && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={exportingDocx}
+              onClick={() => downloadDocx(item)}
+            >
+              {exportingDocx ? (
+                <Loader2 className="size-4 mr-1.5 animate-spin" />
+              ) : (
+                <FileDown className="size-4 mr-1.5" />
+              )}
+              {exportingDocx ? "Menyiapkan..." : "Unduh .docx"}
+            </Button>
+          )}
+          {!isPrintMode && gdocExportEnabled && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={exportingGdoc}
+              onClick={() => exportToGoogleDocs(item)}
+            >
+              {exportingGdoc ? (
+                <Loader2 className="size-4 mr-1.5 animate-spin" />
+              ) : (
+                <FileText className="size-4 mr-1.5" />
+              )}
+              {exportingGdoc ? "Mengekspor..." : "Ekspor ke Google Docs"}
             </Button>
           )}
           <Button size="sm" onClick={() => window.print()}>
@@ -401,10 +479,12 @@ export function AiReportDocument({
           </h1>
           <p className="text-xs text-muted-foreground">
             Wilayah: {spec.program_meta.region} • Responden:{" "}
-            {spec.program_meta.respondent_count} • Tanggal:{" "}
+            {sampleCoverageShort(sampleCoverage(item))} • Tanggal:{" "}
             {formatDateTimeID(item.createdAt)} • Dokumen:{" "}
             {item.fileNames.join(", ")}
           </p>
+
+          <SampleCoverageNotice item={item} />
 
           {/* Key SROI Highlights Strip */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-3">
@@ -792,6 +872,39 @@ export function AiReportDocument({
           <span>{formatDateTimeID(item.createdAt)}</span>
         </footer>
       </article>
+    </div>
+  );
+}
+
+/** Keterangan cakupan sampel (ikut tercetak) + catatan parameter koreksi manual. */
+function SampleCoverageNotice({ item }: { item: SavedAiAnalysis }) {
+  const note = sampleCoverageNote(sampleCoverage(item));
+  const manual = manualAdjustmentNotes(item);
+  const warn = note.tone === "warning";
+  return (
+    <div
+      className={
+        warn
+          ? "rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 print-avoid-break"
+          : "rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs text-sky-950 print-avoid-break"
+      }
+    >
+      <p className="mb-1 flex items-center gap-1.5 font-semibold">
+        <AlertTriangle className="size-3.5 shrink-0" />
+        {SAMPLE_COVERAGE_HEADING}
+      </p>
+      {note.lines.map((line, i) => (
+        <p key={i} className={i === 0 ? "leading-relaxed" : "mt-0.5 text-[11px]"}>
+          {splitBoldSegments(line).map((seg, k) =>
+            seg.bold ? <strong key={k}>{seg.text}</strong> : <React.Fragment key={k}>{seg.text}</React.Fragment>
+          )}
+        </p>
+      ))}
+      {manual.map((m) => (
+        <p key={m} className="mt-1.5 text-[11px]">
+          {m}
+        </p>
+      ))}
     </div>
   );
 }

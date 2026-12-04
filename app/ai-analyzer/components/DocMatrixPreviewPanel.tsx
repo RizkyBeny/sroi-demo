@@ -7,13 +7,10 @@ import {
   Plus,
   RotateCcw,
   Sparkles,
-  Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import {
   formatMatrixPreviewToDocument,
   type MatrixExtractedMetric,
@@ -37,6 +34,9 @@ export function DocMatrixPreviewPanel({
   initialMetrics,
   warnings,
   disabled,
+  beneficiaryPopulation,
+  respondentCount,
+  investmentItems,
   onReset,
   onRunSroiAnalysis,
 }: {
@@ -45,6 +45,12 @@ export function DocMatrixPreviewPanel({
   initialMetrics: MatrixExtractedMetric[];
   warnings: string[];
   disabled: boolean;
+  /** Total penerima manfaat yang diisi di form (untuk info cakupan sampel). */
+  beneficiaryPopulation?: number;
+  /** Total responden yang disurvei menurut form. */
+  respondentCount?: number;
+  /** Komponen Nilai Total Investasi Program dari form unggah. */
+  investmentItems: Array<{ label: string; value: number }>;
   onReset: () => void;
   onRunSroiAnalysis: (
     virtualFile: File,
@@ -54,18 +60,8 @@ export function DocMatrixPreviewPanel({
 }) {
   const [metrics, setMetrics] =
     React.useState<MatrixExtractedMetric[]>(initialMetrics);
-  const [bantuanEnabled, setBantuanEnabled] = React.useState(true);
-  const [bantuanItems, setBantuanItems] = React.useState<
-    Array<{ label: string; value: string }>
-  >([{ label: "Nilai Bantuan Program", value: "" }]);
-
-  const totalBantuanIdr = React.useMemo(() => {
-    if (!bantuanEnabled) return 0;
-    return bantuanItems.reduce((sum, item) => {
-      const cleaned = Number(item.value.replace(/[^0-9.-]/g, ""));
-      return sum + (Number.isFinite(cleaned) && cleaned > 0 ? cleaned : 0);
-    }, 0);
-  }, [bantuanEnabled, bantuanItems]);
+  const totalRespondents = initialStakeholders.reduce((sum, st) => sum + st.respondentCount, 0);
+  const totalInvestmentIdr = investmentItems.reduce((sum, it) => sum + it.value, 0);
 
   function updateMetric(
     id: string,
@@ -76,9 +72,10 @@ export function DocMatrixPreviewPanel({
     );
   }
 
-  function addCustomMetric(stakeholder: string) {
+  function addCustomMetric(stakeholder: string, respondentIndex?: number) {
     const st = initialStakeholders.find((s) => s.stakeholder === stakeholder);
-    const firstResp = st?.respondents[0];
+    const firstResp =
+      st?.respondents.find((r) => r.index === respondentIndex) ?? st?.respondents[0];
     const newId = `custom_${Date.now()}`;
     setMetrics((prev) => [
       ...prev,
@@ -100,20 +97,11 @@ export function DocMatrixPreviewPanel({
   }
 
   function handleConfirmAndAnalyze() {
-    const validBantuan = bantuanEnabled
-      ? bantuanItems
-          .map((b) => ({
-            label: b.label.trim() || "Nilai Bantuan",
-            value: Number(b.value.replace(/[^0-9.-]/g, "")) || 0,
-          }))
-          .filter((b) => b.value > 0)
-      : [];
-
     const content = formatMatrixPreviewToDocument({
       fileName: fileNames.join(", "),
       stakeholders: initialStakeholders,
       metrics,
-      bantuanItems: validBantuan,
+      bantuanItems: investmentItems,
     });
 
     const baseName =
@@ -122,11 +110,8 @@ export function DocMatrixPreviewPanel({
       type: "text/plain",
     });
 
-    onRunSroiAnalysis(
-      virtualFile,
-      undefined,
-      totalBantuanIdr > 0 ? totalBantuanIdr : undefined
-    );
+    // Nilai investasi dikirim oleh form unggah (bukan dari pratinjau).
+    onRunSroiAnalysis(virtualFile);
   }
 
   return (
@@ -138,7 +123,7 @@ export function DocMatrixPreviewPanel({
             Pratinjau &amp; Koreksi Data Matriks Survei ({fileNames.join(", ")})
           </p>
           <p className="text-[11px] text-muted-foreground">
-            Periksa angka hasil ekstraksi teks bebas, centang indikator yang dihitung (anti double-counting), dan isi Nilai Bantuan sebagai pembagi SROI.
+            Periksa angka hasil ekstraksi teks bebas dan centang indikator yang dihitung (anti double-counting).
           </p>
         </div>
         <Button
@@ -165,185 +150,128 @@ export function DocMatrixPreviewPanel({
         </div>
       )}
 
-      {/* Toggle Pilar / Aspek Khusus: Nilai Bantuan (Pembagi SROI) */}
-      <div className="rounded-xl border border-primary/30 bg-primary/5 p-3.5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <Switch
-              id="matrix-toggle-bantuan"
-              checked={bantuanEnabled}
-              onCheckedChange={setBantuanEnabled}
-            />
-            <div>
-              <Label
-                htmlFor="matrix-toggle-bantuan"
-                className="text-xs font-semibold text-primary cursor-pointer"
-              >
-                Aspek Khusus: Nilai Bantuan (Pembagi SROI = PV ÷ Nilai Bantuan)
-              </Label>
-              <p className="text-[11px] text-muted-foreground">
-                File kuesioner mentah biasanya tidak mencantumkan nilai bantuan/investasi program. Isi di sini agar SROI dihitung akurat.
-              </p>
-            </div>
-          </div>
-          {bantuanEnabled && (
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              onClick={() =>
-                setBantuanItems((prev) => [
-                  ...prev,
-                  { label: `Komponen Bantuan ${prev.length + 1}`, value: "" },
-                ])
-              }
-            >
-              <Plus className="size-3 mr-1" />
-              Tambah Sub-Bantuan
-            </Button>
-          )}
-        </div>
-
-        {bantuanEnabled && (
-          <div className="space-y-2">
-            {bantuanItems.map((b, bIdx) => (
-              <div
-                key={bIdx}
-                className="grid gap-2 sm:grid-cols-[1fr_190px_auto] items-center"
-              >
-                <Input
-                  value={b.label}
-                  onChange={(e) =>
-                    setBantuanItems((prev) =>
-                      prev.map((row, idx) =>
-                        idx === bIdx ? { ...row, label: e.target.value } : row
-                      )
-                    )
-                  }
-                  placeholder="Nama komponen bantuan (mis. Bibit Kopi)"
-                  className="h-8 text-xs bg-background"
-                />
-                <Input
-                  type="number"
-                  min={0}
-                  value={b.value}
-                  onChange={(e) =>
-                    setBantuanItems((prev) =>
-                      prev.map((row, idx) =>
-                        idx === bIdx ? { ...row, value: e.target.value } : row
-                      )
-                    )
-                  }
-                  placeholder="Nominal (Rp)"
-                  className="h-8 text-xs tabular-nums bg-background"
-                />
-                {bantuanItems.length > 1 && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    onClick={() =>
-                      setBantuanItems((prev) =>
-                        prev.filter((_, idx) => idx !== bIdx)
-                      )
-                    }
-                    className="h-8 px-2 text-destructive"
-                  >
-                    <Trash2 className="size-3.5" />
-                  </Button>
-                )}
-              </div>
-            ))}
-            <div className="flex items-center justify-between border-t border-primary/20 pt-2 text-xs font-semibold">
-              <span>Total Nilai Bantuan (Pembagi SROI)</span>
-              <span className="tabular-nums text-primary">
-                Rp {totalBantuanIdr.toLocaleString("id-ID")}
-              </span>
-            </div>
-          </div>
+      <div className="rounded-xl border border-primary/30 bg-primary/5 px-3.5 py-2.5 text-xs">
+        <span className="font-semibold text-primary">Nilai Total Investasi Program: </span>
+        {totalInvestmentIdr > 0 ? (
+          <>
+            <strong className="tabular-nums">Rp {totalInvestmentIdr.toLocaleString("id-ID")}</strong>
+            <span className="text-muted-foreground">
+              {" "}
+              ({investmentItems.map((it) => it.label).join(", ")}) — diisi di form unggah.
+            </span>
+          </>
+        ) : (
+          <span className="text-muted-foreground">
+            belum diisi di form unggah; investasi akan diambil dari dokumen bila tersedia. Klik &ldquo;Ganti File&rdquo; untuk kembali ke form.
+          </span>
         )}
       </div>
 
-      {/* Daftar Stakeholder & Metrik Terekstrak */}
+      {/* Daftar Stakeholder & Metrik Terekstrak (dikelompokkan per responden) */}
       <div className="space-y-4">
-        {initialStakeholders.map((st) => {
-          const stMetrics = metrics.filter(
-            (m) => m.stakeholder === st.stakeholder
-          );
-          const totalBenefit = stMetrics
-            .filter((m) => m.category === "BENEFIT" && m.included)
-            .reduce((s, m) => s + m.value, 0);
-          const totalCost = stMetrics
-            .filter((m) => m.category === "COST" && m.included)
-            .reduce((s, m) => s + m.value, 0);
-          const dwList = stMetrics.filter(
-            (m) => m.category === "DEADWEIGHT" && m.included
-          );
-          const avgDw =
-            dwList.length > 0
-              ? dwList.reduce((s, m) => s + m.value, 0) / dwList.length
-              : 0;
-          const attrList = stMetrics.filter(
-            (m) => m.category === "ATTRIBUTION" && m.included
-          );
-          const avgAttr =
-            attrList.length > 0
-              ? attrList.reduce((s, m) => s + m.value, 0) / attrList.length
-              : 0;
+        <p className="text-[11px] text-muted-foreground">
+          Total responden terbaca:{" "}
+          <strong className="text-foreground tabular-nums">
+            {totalRespondents}
+            {beneficiaryPopulation && beneficiaryPopulation > 0
+              ? ` dari ${beneficiaryPopulation} penerima manfaat`
+              : ""}
+          </strong>
+          {beneficiaryPopulation && beneficiaryPopulation > (respondentCount ?? totalRespondents)
+            ? " — laporan akan mencantumkan bahwa tidak semua penerima manfaat disurvei."
+            : ""}
+          {respondentCount !== undefined && respondentCount !== totalRespondents && (
+            <span className="block text-amber-700">
+              Catatan: form menyebut {respondentCount} responden disurvei, sedangkan file memuat {totalRespondents}{" "}
+              responden. Laporan memakai angka dari form ({respondentCount}).
+            </span>
+          )}
+        </p>
+        {initialStakeholders.map((st) => (
+          <StakeholderCard
+            key={st.stakeholder}
+            stakeholder={st}
+            metrics={metrics.filter((m) => m.stakeholder === st.stakeholder)}
+            onUpdate={updateMetric}
+            onAdd={(respondentIndex) => addCustomMetric(st.stakeholder, respondentIndex)}
+          />
+        ))}
+      </div>
 
-          return (
-            <div
-              key={st.stakeholder}
-              className="rounded-xl border border-border bg-card overflow-hidden"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2 bg-muted/40 px-3.5 py-2.5 border-b border-border">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-bold text-primary">
-                    {st.stakeholder}
-                  </span>
-                  <Badge variant="secondary" className="text-[11px]">
-                    {st.respondentCount} Responden
-                  </Badge>
-                  <span className="text-[11px] text-muted-foreground">
-                    ({st.respondents.map((r) => r.name).join(", ")})
-                  </span>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="xs"
-                  onClick={() => addCustomMetric(st.stakeholder)}
-                >
-                  <Plus className="size-3 mr-1" />
-                  Tambah Parameter
-                </Button>
-              </div>
+      <div className="flex justify-end pt-2">
+        <Button
+          type="button"
+          onClick={handleConfirmAndAnalyze}
+          disabled={disabled}
+        >
+          <Sparkles className="size-4 mr-1.5" />
+          Jalankan Analisis SROI dari Data Terverifikasi
+        </Button>
+      </div>
+    </div>
+  );
+}
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 px-3.5 py-2 bg-muted/20 border-b border-border text-[11px]">
-                <div>
-                  <span className="text-muted-foreground">Manfaat Bruto/thn: </span>
-                  <strong className="tabular-nums">
-                    Rp {totalBenefit.toLocaleString("id-ID")}
-                  </strong>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Biaya/Kerja Ekstra: </span>
-                  <strong className="tabular-nums">
-                    Rp {totalCost.toLocaleString("id-ID")}
-                  </strong>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Rata2 Deadweight: </span>
-                  <strong className="tabular-nums">{avgDw.toFixed(1)}%</strong>
-                </div>
-                <div>
-                  <span className="text-muted-foreground">Rata2 Attribution: </span>
-                  <strong className="tabular-nums">{avgAttr.toFixed(1)}%</strong>
-                </div>
-              </div>
+const CATEGORY_ORDER: MatrixMetricCategory[] = [
+  "BENEFIT",
+  "COST",
+  "DEADWEIGHT",
+  "ATTRIBUTION",
+  "DISPLACEMENT",
+  "DROPOFF",
+  "INFO",
+];
 
-              <div className="divide-y divide-border max-h-96 overflow-y-auto">
-                {stMetrics.map((m) => (
+const byCategoryOrder = (a: MatrixExtractedMetric, b: MatrixExtractedMetric) =>
+  CATEGORY_ORDER.indexOf(a.category) - CATEGORY_ORDER.indexOf(b.category);
+
+function summarize(list: MatrixExtractedMetric[]) {
+  const sum = (cat: MatrixMetricCategory) =>
+    list.filter((m) => m.category === cat && m.included).reduce((s, m) => s + m.value, 0);
+  const avg = (cat: MatrixMetricCategory) => {
+    const items = list.filter((m) => m.category === cat && m.included);
+    return items.length ? items.reduce((s, m) => s + m.value, 0) / items.length : 0;
+  };
+  return {
+    benefit: sum("BENEFIT"),
+    cost: sum("COST"),
+    dw: avg("DEADWEIGHT"),
+    attr: avg("ATTRIBUTION"),
+  };
+}
+
+function SummaryStrip({ list, avgLabel }: { list: MatrixExtractedMetric[]; avgLabel: string }) {
+  const t = summarize(list);
+  return (
+    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 px-3.5 py-2 bg-muted/20 border-b border-border text-[11px]">
+      <div>
+        <span className="text-muted-foreground">Manfaat Bruto/thn: </span>
+        <strong className="tabular-nums">Rp {t.benefit.toLocaleString("id-ID")}</strong>
+      </div>
+      <div>
+        <span className="text-muted-foreground">Biaya/Kerja Ekstra: </span>
+        <strong className="tabular-nums">Rp {t.cost.toLocaleString("id-ID")}</strong>
+      </div>
+      <div>
+        <span className="text-muted-foreground">{avgLabel} Deadweight: </span>
+        <strong className="tabular-nums">{t.dw.toFixed(1)}%</strong>
+      </div>
+      <div>
+        <span className="text-muted-foreground">{avgLabel} Attribution: </span>
+        <strong className="tabular-nums">{t.attr.toFixed(1)}%</strong>
+      </div>
+    </div>
+  );
+}
+
+function MetricRow({
+  m,
+  onUpdate,
+}: {
+  m: MatrixExtractedMetric;
+  onUpdate: (id: string, patch: Partial<MatrixExtractedMetric>) => void;
+}) {
+  return (
                   <div
                     key={m.id}
                     className={`p-3 grid gap-2 sm:grid-cols-[auto_1fr_140px_140px] items-start text-xs ${
@@ -354,7 +282,7 @@ export function DocMatrixPreviewPanel({
                       type="checkbox"
                       checked={m.included}
                       onChange={(e) =>
-                        updateMetric(m.id, { included: e.target.checked })
+                        onUpdate(m.id, { included: e.target.checked })
                       }
                       className="mt-1 size-4 accent-primary cursor-pointer"
                       aria-label={`Sertakan ${m.label}`}
@@ -387,7 +315,7 @@ export function DocMatrixPreviewPanel({
                       <Input
                         value={m.label}
                         onChange={(e) =>
-                          updateMetric(m.id, { label: e.target.value })
+                          onUpdate(m.id, { label: e.target.value })
                         }
                         className="h-7 text-xs font-medium"
                       />
@@ -413,7 +341,7 @@ export function DocMatrixPreviewPanel({
                         step="any"
                         value={m.value}
                         onChange={(e) =>
-                          updateMetric(m.id, {
+                          onUpdate(m.id, {
                             value: Number(e.target.value) || 0,
                           })
                         }
@@ -421,22 +349,127 @@ export function DocMatrixPreviewPanel({
                       />
                     </div>
                   </div>
-                ))}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+  );
+}
 
-      <div className="flex justify-end pt-2">
+/** Kartu stakeholder dengan tab per responden: [Semua] [R1] … [Rn]. */
+function StakeholderCard({
+  stakeholder: st,
+  metrics,
+  onUpdate,
+  onAdd,
+}: {
+  stakeholder: MatrixStakeholderSummary;
+  metrics: MatrixExtractedMetric[];
+  onUpdate: (id: string, patch: Partial<MatrixExtractedMetric>) => void;
+  onAdd: (respondentIndex?: number) => void;
+}) {
+  // "all" = semua responden, selain itu nomor responden.
+  const [tab, setTab] = React.useState<"all" | number>("all");
+
+  const respondents = React.useMemo(() => {
+    const known = st.respondents.map((r) => ({ ...r }));
+    // Metrik dengan nomor responden yang tidak tercatat (mis. "Semua Responden") tetap ditampilkan.
+    for (const m of metrics) {
+      if (!known.some((r) => r.index === m.respondentIndex)) {
+        known.push({ index: m.respondentIndex, name: m.respondentName, role: "", location: "" });
+      }
+    }
+    return known.sort((a, b) => a.index - b.index);
+  }, [st.respondents, metrics]);
+
+  const metricsOf = (index: number) =>
+    metrics.filter((m) => m.respondentIndex === index).sort(byCategoryOrder);
+  const visible = tab === "all" ? respondents : respondents.filter((r) => r.index === tab);
+
+  return (
+    <div className="rounded-xl border border-border bg-card overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-muted/40 px-3.5 py-2.5 border-b border-border">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-bold text-primary">{st.stakeholder}</span>
+          <Badge variant="secondary" className="text-[11px]">
+            {st.respondentCount} Responden
+          </Badge>
+        </div>
         <Button
           type="button"
-          onClick={handleConfirmAndAnalyze}
-          disabled={disabled}
+          variant="outline"
+          size="xs"
+          onClick={() => onAdd(tab === "all" ? undefined : tab)}
         >
-          <Sparkles className="size-4 mr-1.5" />
-          Jalankan Analisis SROI dari Data Terverifikasi
+          <Plus className="size-3 mr-1" />
+          Tambah Parameter{tab === "all" ? "" : ` (R${tab})`}
         </Button>
+      </div>
+
+      <SummaryStrip list={metrics} avgLabel="Rata2" />
+
+      {/* Tab responden */}
+      <div
+        role="tablist"
+        aria-label={`Responden ${st.stakeholder}`}
+        className="flex gap-1.5 overflow-x-auto px-3.5 py-2 border-b border-border"
+      >
+        {[{ key: "all" as const, label: "Semua" }, ...respondents.map((r) => ({ key: r.index, label: `R${r.index}` }))].map(
+          (t) => {
+            const list = t.key === "all" ? metrics : metricsOf(t.key);
+            const flagged = list.some((m) => !m.included || m.warningNote);
+            const active = tab === t.key;
+            const resp = t.key === "all" ? null : respondents.find((r) => r.index === t.key);
+            return (
+              <button
+                key={String(t.key)}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                title={resp ? resp.name : `Semua responden (${respondents.length})`}
+                onClick={() => setTab(t.key)}
+                className={`relative shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                  active
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-background text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {t.label}
+                <span className="ml-1 tabular-nums opacity-70">{list.length}</span>
+                {flagged && (
+                  <span
+                    aria-label="ada parameter dinonaktifkan/peringatan"
+                    className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-amber-500"
+                  />
+                )}
+              </button>
+            );
+          }
+        )}
+      </div>
+
+      <div className="max-h-[32rem] overflow-y-auto">
+        {visible.map((r) => {
+          const list = metricsOf(r.index);
+          const detail = [r.role, r.location].filter(Boolean).join(", ");
+          return (
+            <section key={r.index} className="border-b border-border last:border-b-0">
+              <div className="sticky top-0 z-10 flex flex-wrap items-baseline justify-between gap-2 bg-muted/60 px-3.5 py-1.5 backdrop-blur-sm">
+                <p className="text-[11px] font-semibold">
+                  Responden {r.index} — {r.name}
+                  {detail && <span className="font-normal text-muted-foreground"> ({detail})</span>}
+                </p>
+                <span className="text-[10px] text-muted-foreground tabular-nums">{list.length} parameter</span>
+              </div>
+              {tab !== "all" && <SummaryStrip list={list} avgLabel="Responden" />}
+              {list.length === 0 ? (
+                <p className="px-3.5 py-3 text-[11px] text-muted-foreground">Belum ada parameter untuk responden ini.</p>
+              ) : (
+                <div className="divide-y divide-border">
+                  {list.map((m) => (
+                    <MetricRow key={m.id} m={m} onUpdate={onUpdate} />
+                  ))}
+                </div>
+              )}
+            </section>
+          );
+        })}
       </div>
     </div>
   );

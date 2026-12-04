@@ -14,6 +14,9 @@ import {
   Circle,
   Loader2,
   Camera,
+  SlidersHorizontal,
+  Wallet,
+  Plus,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "cn";
@@ -72,10 +75,32 @@ export function AiAnalyzerClient() {
   const [inputMode, setInputMode] = React.useState<"doc" | "ocr">("doc");
   const [files, setFiles] = React.useState<File[]>([]);
   const [programName, setProgramName] = React.useState("");
-  const [totalInvestment, setTotalInvestment] = React.useState("");
+  // Nilai Total Investasi Program (pembagi SROI), bisa terdiri dari beberapa komponen.
+  const [investmentItems, setInvestmentItems] = React.useState<Array<{ label: string; value: string }>>([
+    { label: "Nilai Bantuan Program", value: "" },
+  ]);
   const [horizonYears, setHorizonYears] = React.useState("1");
   const [discountRatePct, setDiscountRatePct] = React.useState("5.5");
   const [notes, setNotes] = React.useState("");
+  // Cakupan survei & koreksi manual. Kosong = "Otomatis" (nilai dari survei/AI).
+  const [beneficiaryPopulation, setBeneficiaryPopulation] = React.useState("");
+  const [respondentCount, setRespondentCount] = React.useState("");
+  const [deadweightPct, setDeadweightPct] = React.useState("");
+  const [attributionPct, setAttributionPct] = React.useState("");
+  const [displacementIdr, setDisplacementIdr] = React.useState("");
+  const [dropOffPct, setDropOffPct] = React.useState("");
+
+  const validInvestmentItems = React.useMemo(
+    () =>
+      investmentItems
+        .map((it) => ({
+          label: it.label.trim() || "Nilai Investasi",
+          value: Number(it.value.replace(/[^0-9.-]/g, "")) || 0,
+        }))
+        .filter((it) => it.value > 0),
+    [investmentItems]
+  );
+  const totalInvestmentIdr = validInvestmentItems.reduce((sum, it) => sum + it.value, 0);
 
   const [analyzing, setAnalyzing] = React.useState(false);
   const [parsingMatrix, setParsingMatrix] = React.useState(false);
@@ -164,14 +189,27 @@ export function AiAnalyzerClient() {
       const effProgramName = (overrideProgramName ?? programName).trim();
       if (effProgramName) fd.append("programName", effProgramName);
       if (overrideInvestmentIdr && overrideInvestmentIdr > 0) {
+        // Jalur OCR membawa nilai bantuannya sendiri.
         fd.append("totalInvestment", String(overrideInvestmentIdr));
-      } else if (totalInvestment.trim()) {
-        fd.append("totalInvestment", totalInvestment.trim());
+      } else if (totalInvestmentIdr > 0) {
+        fd.append("totalInvestment", String(totalInvestmentIdr));
+        fd.append("investmentItems", JSON.stringify(validInvestmentItems));
       }
       if (horizonYears.trim()) fd.append("horizonYears", horizonYears.trim());
       if (discountRatePct.trim())
         fd.append("discountRatePct", discountRatePct.trim());
       if (notes.trim()) fd.append("notes", notes.trim());
+      const analystInputs: Array<[string, string]> = [
+        ["beneficiaryPopulation", beneficiaryPopulation],
+        ["respondentCount", respondentCount],
+        ["deadweightPct", deadweightPct],
+        ["attributionPct", attributionPct],
+        ["displacementIdr", displacementIdr],
+        ["dropOffPct", dropOffPct],
+      ];
+      for (const [key, value] of analystInputs) {
+        if (value.trim()) fd.append(key, value.trim());
+      }
 
       const res = await fetch("/api/ai-analyzer", {
         method: "POST",
@@ -241,10 +279,48 @@ export function AiAnalyzerClient() {
     }
   }
 
+  function validateAnalystInputs(): string | null {
+    const num = (v: string) => Number(v.trim().replace(",", "."));
+    if (beneficiaryPopulation.trim()) {
+      const n = num(beneficiaryPopulation);
+      if (!Number.isInteger(n) || n < 1) return "Total Penerima Manfaat harus bilangan bulat ≥ 1.";
+    }
+    if (respondentCount.trim()) {
+      const n = num(respondentCount);
+      if (!Number.isInteger(n) || n < 1) return "Total Responden yang Disurvei harus bilangan bulat ≥ 1.";
+      if (beneficiaryPopulation.trim() && n > num(beneficiaryPopulation)) {
+        return "Total Responden yang Disurvei tidak boleh melebihi Total Penerima Manfaat.";
+      }
+    }
+    if (investmentItems.some((it) => it.value.trim() && !(Number(it.value) >= 0))) {
+      return "Nilai investasi harus berupa angka Rupiah ≥ 0.";
+    }
+    const pctFields: Array<[string, string]> = [
+      ["Deadweight", deadweightPct],
+      ["Attribution", attributionPct],
+      ["Drop-off", dropOffPct],
+    ];
+    for (const [label, value] of pctFields) {
+      if (!value.trim()) continue;
+      const n = num(value);
+      if (!Number.isFinite(n) || n < 0 || n > 100) return `${label} harus di antara 0–100%.`;
+    }
+    if (displacementIdr.trim()) {
+      const n = num(displacementIdr);
+      if (!Number.isFinite(n) || n < 0) return "Displacement harus berupa nilai Rupiah ≥ 0.";
+    }
+    return null;
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (files.length === 0) {
       toast.error("Pilih minimal 1 dokumen survei (.xlsx, .csv, .docx, .pdf).");
+      return;
+    }
+    const inputError = validateAnalystInputs();
+    if (inputError) {
+      toast.error(inputError);
       return;
     }
 
@@ -401,6 +477,11 @@ export function AiAnalyzerClient() {
                 fileNames={files.map((f) => f.name)}
                 initialStakeholders={matrixPreview.stakeholders}
                 initialMetrics={matrixPreview.metrics}
+                beneficiaryPopulation={
+                  beneficiaryPopulation.trim() ? Number(beneficiaryPopulation) : undefined
+                }
+                respondentCount={respondentCount.trim() ? Number(respondentCount) : undefined}
+                investmentItems={validInvestmentItems}
                 warnings={matrixPreview.warnings}
                 disabled={analyzing}
                 onReset={() => setMatrixPreview(null)}
@@ -461,6 +542,140 @@ export function AiAnalyzerClient() {
                 )}
               </div>
 
+              <fieldset className="rounded-xl border border-border bg-muted/10 p-4 space-y-3" disabled={analyzing}>
+                <legend className="px-1 text-xs font-semibold flex items-center gap-1.5">
+                  <SlidersHorizontal className="size-3.5 text-primary" />
+                  Cakupan Survei &amp; Parameter Koreksi
+                </legend>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="ai-pop">Total Penerima Manfaat (orang)</Label>
+                    <Input
+                      id="ai-pop"
+                      type="number"
+                      min={1}
+                      step={1}
+                      placeholder="mis. 20 (opsional)"
+                      value={beneficiaryPopulation}
+                      onChange={(e) => setBeneficiaryPopulation(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="ai-resp">Total Responden yang Disurvei (orang)</Label>
+                    <Input
+                      id="ai-resp"
+                      type="number"
+                      min={1}
+                      step={1}
+                      placeholder="mis. 10 (opsional)"
+                      value={respondentCount}
+                      onChange={(e) => setRespondentCount(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  {beneficiaryPopulation.trim() && respondentCount.trim() && Number(respondentCount) < Number(beneficiaryPopulation)
+                    ? `Cakupan sampel: ${respondentCount} dari ${beneficiaryPopulation} penerima manfaat (${(Math.round((Number(respondentCount) / Number(beneficiaryPopulation)) * 1000) / 10).toString().replace(".", ",")}%). Laporan akan mencantumkan bahwa tidak semua penerima manfaat disurvei; nilai SROI tidak diekstrapolasi.`
+                    : "Isi bila responden yang disurvei lebih sedikit dari total penerima manfaat (mis. 10 dari 20). Laporan akan mencantumkan keterangan cakupan sampel; nilai SROI tidak diekstrapolasi."}
+                </p>
+                <div className="grid gap-3 grid-cols-2 sm:grid-cols-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="ai-dw">Deadweight (%)</Label>
+                    <Input id="ai-dw" type="number" min={0} max={100} step="any" placeholder="Otomatis" value={deadweightPct} onChange={(e) => setDeadweightPct(e.target.value)} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="ai-attr">Attribution (%)</Label>
+                    <Input id="ai-attr" type="number" min={0} max={100} step="any" placeholder="Otomatis" value={attributionPct} onChange={(e) => setAttributionPct(e.target.value)} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="ai-disp">Displacement (Rp/thn)</Label>
+                    <Input id="ai-disp" type="number" min={0} step="any" placeholder="Otomatis" value={displacementIdr} onChange={(e) => setDisplacementIdr(e.target.value)} />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="ai-drop">Drop-off (%/thn)</Label>
+                    <Input id="ai-drop" type="number" min={0} max={100} step="any" placeholder="Otomatis" value={dropOffPct} onChange={(e) => setDropOffPct(e.target.value)} />
+                  </div>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Biarkan kosong (&ldquo;Otomatis&rdquo;) untuk memakai nilai dari data survei/AI. Nilai yang diisi (termasuk 0)
+                  menggantikan nilai tersebut untuk semua pemangku kepentingan dan dicatat sebagai parameter manual di laporan.
+                  {Number(horizonYears) <= 1 && dropOffPct.trim()
+                    ? " Catatan: Drop-off tidak berpengaruh bila horizon proyeksi 1 tahun."
+                    : ""}
+                </p>
+              </fieldset>
+
+              <fieldset className="rounded-xl border border-primary/30 bg-primary/5 p-4 space-y-2.5" disabled={analyzing}>
+                <legend className="px-1 text-xs font-semibold flex items-center gap-1.5 text-primary">
+                  <Wallet className="size-3.5" />
+                  Nilai Total Investasi Program (Pembagi SROI = PV ÷ Investasi)
+                </legend>
+                <p className="text-[11px] text-muted-foreground">
+                  File kuesioner biasanya tidak mencantumkan nilai bantuan/investasi program. Bila diisi, nilai ini
+                  dipakai sebagai total investasi dan setiap komponen tampil di tabel LP-TJSL-SROI-04. Kosongkan untuk
+                  memakai investasi yang tertulis di dokumen.
+                </p>
+                {investmentItems.map((it, idx) => (
+                  <div key={idx} className="grid gap-2 sm:grid-cols-[1fr_190px_auto] items-center">
+                    <Input
+                      aria-label={`Nama komponen investasi ${idx + 1}`}
+                      value={it.label}
+                      onChange={(e) =>
+                        setInvestmentItems((prev) =>
+                          prev.map((row, i) => (i === idx ? { ...row, label: e.target.value } : row))
+                        )
+                      }
+                      placeholder="Nama komponen (mis. Bibit Kopi)"
+                      className="h-8 text-xs bg-background"
+                    />
+                    <Input
+                      aria-label={`Nominal komponen investasi ${idx + 1}`}
+                      type="number"
+                      min={0}
+                      value={it.value}
+                      onChange={(e) =>
+                        setInvestmentItems((prev) =>
+                          prev.map((row, i) => (i === idx ? { ...row, value: e.target.value } : row))
+                        )
+                      }
+                      placeholder="Nominal (Rp)"
+                      className="h-8 text-xs tabular-nums bg-background"
+                    />
+                    {investmentItems.length > 1 ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        aria-label={`Hapus komponen investasi ${idx + 1}`}
+                        onClick={() => setInvestmentItems((prev) => prev.filter((_, i) => i !== idx))}
+                        className="h-8 px-2 text-destructive"
+                      >
+                        <Trash2 className="size-3.5" />
+                      </Button>
+                    ) : (
+                      <span className="hidden sm:block w-8" />
+                    )}
+                  </div>
+                ))}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-primary/20 pt-2 text-xs">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    onClick={() =>
+                      setInvestmentItems((prev) => [...prev, { label: `Komponen Investasi ${prev.length + 1}`, value: "" }])
+                    }
+                  >
+                    <Plus className="size-3 mr-1" />
+                    Tambah Komponen
+                  </Button>
+                  <span className="font-semibold">
+                    Total Investasi:{" "}
+                    <span className="tabular-nums text-primary">Rp {totalInvestmentIdr.toLocaleString("id-ID")}</span>
+                  </span>
+                </div>
+              </fieldset>
+
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1.5">
                   <Label htmlFor="ai-prog">Nama Program (Opsional)</Label>
@@ -469,20 +684,6 @@ export function AiAnalyzerClient() {
                     placeholder="mis. Pemberdayaan Petani Kopi Garut"
                     value={programName}
                     onChange={(e) => setProgramName(e.target.value)}
-                    disabled={analyzing}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="ai-inv">
-                    Investasi Cadangan IDR (Opsional)
-                  </Label>
-                  <Input
-                    id="ai-inv"
-                    type="number"
-                    min={0}
-                    placeholder="Dipakai hanya jika dokumen tidak menyebut investasi"
-                    value={totalInvestment}
-                    onChange={(e) => setTotalInvestment(e.target.value)}
                     disabled={analyzing}
                   />
                 </div>
