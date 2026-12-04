@@ -36,6 +36,8 @@ import {
   type SavedAiAnalysis,
 } from "./components/AiReportDocument";
 import { OcrPhotoPanel } from "./components/OcrPhotoPanel";
+import { DocMatrixPreviewPanel } from "./components/DocMatrixPreviewPanel";
+import type { RawSurveyMatrixResult } from "@/app/lib/rawSurveyMatrixParser";
 
 const PIPELINE_STAGES = [
   {
@@ -76,6 +78,9 @@ export function AiAnalyzerClient() {
   const [notes, setNotes] = React.useState("");
 
   const [analyzing, setAnalyzing] = React.useState(false);
+  const [parsingMatrix, setParsingMatrix] = React.useState(false);
+  const [matrixPreview, setMatrixPreview] =
+    React.useState<RawSurveyMatrixResult | null>(null);
   const [progressState, setProgressState] = React.useState<{
     stage: string;
     percent: number;
@@ -238,6 +243,40 @@ export function AiAnalyzerClient() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (files.length === 0) {
+      toast.error("Pilih minimal 1 dokumen survei (.xlsx, .csv, .docx, .pdf).");
+      return;
+    }
+
+    const hasSpreadsheet = files.some((f) =>
+      /\.(xlsx|xls|csv)$/i.test(f.name)
+    );
+    if (hasSpreadsheet) {
+      setParsingMatrix(true);
+      try {
+        const fd = new FormData();
+        for (const f of files) fd.append("files", f);
+        const res = await fetch("/api/ai-analyzer/doc-parse", {
+          method: "POST",
+          body: fd,
+        });
+        if (res.ok) {
+          const parsed = (await res.json()) as RawSurveyMatrixResult;
+          if (parsed.isMatrix && parsed.metrics.length > 0) {
+            setMatrixPreview(parsed);
+            toast.success(
+              `Berhasil mengekstrak ${parsed.metrics.length} indikator dari ${parsed.stakeholders.length} kelompok stakeholder.`
+            );
+            return;
+          }
+        }
+      } catch {
+        // Fallback ke analisis langsung jika gagal parse matriks
+      } finally {
+        setParsingMatrix(false);
+      }
+    }
+
     await runAnalysisWithFiles(files);
   }
 
@@ -357,6 +396,26 @@ export function AiAnalyzerClient() {
                   void runAnalysisWithFiles([file], suggestedProgramName, bantuanInvestmentIdr)
                 }
               />
+            ) : matrixPreview ? (
+              <DocMatrixPreviewPanel
+                fileNames={files.map((f) => f.name)}
+                initialStakeholders={matrixPreview.stakeholders}
+                initialMetrics={matrixPreview.metrics}
+                warnings={matrixPreview.warnings}
+                disabled={analyzing}
+                onReset={() => setMatrixPreview(null)}
+                onRunSroiAnalysis={(
+                  virtualFile,
+                  suggestedProgramName,
+                  bantuanInvestmentIdr
+                ) =>
+                  void runAnalysisWithFiles(
+                    [virtualFile],
+                    suggestedProgramName,
+                    bantuanInvestmentIdr
+                  )
+                }
+              />
             ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="rounded-xl border border-dashed border-border bg-muted/20 p-4 space-y-2.5">
@@ -466,11 +525,21 @@ export function AiAnalyzerClient() {
               </div>
 
               <div className="flex justify-end">
-                <Button type="submit" disabled={analyzing}>
+                <Button type="submit" disabled={analyzing || parsingMatrix}>
                   {analyzing ? (
                     <>
                       <Clock className="size-4 mr-1.5 animate-spin" />
                       Memproses ({progressState.percent}%)...
+                    </>
+                  ) : parsingMatrix ? (
+                    <>
+                      <Loader2 className="size-4 mr-1.5 animate-spin" />
+                      Mengekstrak Matriks Survei...
+                    </>
+                  ) : files.some((f) => /\.(xlsx|xls|csv)$/i.test(f.name)) ? (
+                    <>
+                      <Sparkles className="size-4 mr-1.5" />
+                      Ekstrak &amp; Pratinjau Data
                     </>
                   ) : (
                     <>

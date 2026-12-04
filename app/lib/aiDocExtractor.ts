@@ -6,6 +6,10 @@ import {
   formatLpTjslSummaryForAi,
   parseLpTjslSheets,
 } from "./lpTjslParser";
+import {
+  formatMatrixPreviewToDocument,
+  parseRawSurveyMatrix,
+} from "./rawSurveyMatrixParser";
 
 export interface ExtractedDocResult {
   combinedText: string;
@@ -105,6 +109,17 @@ async function extractSingleFile(
     const lpParsed = parseLpTjslSheets(sheetGrids);
     if (lpParsed.isLpTjsl) {
       parts.unshift(formatLpTjslSummaryForAi(lpParsed));
+    } else {
+      const matrixParsed = parseRawSurveyMatrix(sheetGrids);
+      if (matrixParsed.isMatrix) {
+        parts.unshift(
+          formatMatrixPreviewToDocument({
+            fileName,
+            stakeholders: matrixParsed.stakeholders,
+            metrics: matrixParsed.metrics,
+          })
+        );
+      }
     }
     return { text: parts.join("\n\n"), fileType: ext.toUpperCase() };
   }
