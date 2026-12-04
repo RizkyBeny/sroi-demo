@@ -17,85 +17,14 @@ import {
   runNumberDiffCheck,
   type ReadonlyProxyItem,
 } from "@/app/lib/aiSroiExecutor";
-import { z } from "zod";
-
-async function callDeepSeekWithRetry<T>(
-  systemPrompt: string,
-  userPrompt: string,
-  schema: z.ZodType<T>,
-  temperature = 0.1
-): Promise<T> {
-  const apiKey = process.env.DEEPSEEK_API_KEY?.trim();
-  if (!apiKey) {
-    throw new Error(
-      "DEEPSEEK_API_KEY belum dikonfigurasi di file .env. Silakan tambahkan API key DeepSeek terlebih dahulu."
-    );
-  }
-
-  let lastError: unknown;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await fetch("https://api.deepseek.com/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: "deepseek-chat",
-        temperature,
-        max_tokens: 8192,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
-        ],
-      }),
-    });
-
-    if (!response.ok) {
-      const errText = await response.text();
-      throw new Error(
-        `DeepSeek API error (${response.status}): ${errText.slice(0, 300)}`
-      );
-    }
-
-    const payload = (await response.json()) as {
-      choices?: Array<{
-        finish_reason?: string;
-        message?: { content?: string };
-      }>;
-    };
-    const choice = payload.choices?.[0];
-    if (choice?.finish_reason === "length") {
-      lastError = new Error(
-        "Output DeepSeek terpotong karena melebihi batas token (max_tokens: 8192)."
-      );
-      continue;
-    }
-
-    const rawContent = choice?.message?.content;
-    if (!rawContent) {
-      lastError = new Error("DeepSeek API tidak mengembalikan konten JSON.");
-      continue;
-    }
-
-    try {
-      const cleaned = rawContent
-        .trim()
-        .replace(/^```json\s*/i, "")
-        .replace(/^```\s*/i, "")
-        .replace(/```$/i, "")
-        .trim();
-      return schema.parse(JSON.parse(cleaned));
-    } catch (err) {
-      lastError = err;
-    }
-  }
-
-  throw lastError instanceof Error
-    ? lastError
-    : new Error("Output DeepSeek gagal melewati validasi skema.");
-}
+import { callDeepSeekJson } from "@/app/lib/deepseekSroi";
+import { applyAnalysisInputs, hasAnalysisInputs, parseAnalysisInputs } from "@/app/lib/analysisInputs";
+import { sampleCoverageForPrompt } from "@/app/lib/reportExport/sampleCoverage";
+import { SurveyInsightsSchema } from "@/app/lib/fullReport/surveyInsights";
+import {
+  SROI_SURVEY_INSIGHT_SYSTEM_PROMPT,
+  buildSurveyInsightUserPrompt,
+} from "@/app/prompts/sroiSurveyInsightPrompt";
 
 export async function POST(request: NextRequest) {
   const session = await getSession();
@@ -134,6 +63,12 @@ export async function POST(request: NextRequest) {
   const totalInvestment = rawInv ? Number(rawInv) : undefined;
   const horizonYears = rawHorizon ? Number(rawHorizon) : undefined;
   const discountRatePct = rawDisc ? Number(rawDisc) : undefined;
+
+  const parsedInputs = parseAnalysisInputs(formData);
+  if ("error" in parsedInputs) {
+    return NextResponse.json({ error: parsedInputs.error }, { status: 400 });
+  }
+  const analysisInputs = parsedInputs.inputs;
 
   const encoder = new TextEncoder();
 
@@ -191,7 +126,7 @@ export async function POST(request: NextRequest) {
             "Prompt A (Formulator): Memetakan pemangku kepentingan, outcome & koreksi...",
         });
 
-        const formulationSpec = await callDeepSeekWithRetry(
+        const rawFormulationSpec = await callDeepSeekJson(
           SROI_FORMULATOR_SYSTEM_PROMPT,
           buildFormulatorUserPrompt({
             extractedText: extracted.combinedText,
@@ -202,10 +137,15 @@ export async function POST(request: NextRequest) {
             horizonYears,
             discountRatePct,
             notes,
+            beneficiaryPopulation: analysisInputs.beneficiaryPopulation,
+            respondentCount: analysisInputs.respondentCount,
           }),
           FormulationSpecSchema,
           0.1
         );
+        // Koreksi manual & populasi dari form dikunci ke spesifikasi agar laporan,
+        // Prompt B, dan mesin hitung memakai nilai yang sama.
+        const formulationSpec = applyAnalysisInputs(rawFormulationSpec, analysisInputs);
 
         // Stage 3: Deterministic Calculation Engine
         send({
@@ -223,6 +163,8 @@ export async function POST(request: NextRequest) {
             totalInvestmentOverride: totalInvestment,
             horizonYearsMax: horizonYears,
             discountRatePct,
+            adjustmentOverrides: analysisInputs.adjustmentOverrides,
+            investmentItems: analysisInputs.investmentItems,
           }
         );
 
@@ -232,7 +174,7 @@ export async function POST(request: NextRequest) {
           stage: "writing",
           percent: 82,
           label:
-            "Prompt B (Report Writer): Menyusun 13 bagian laporan SROI resmi...",
+            "Prompt B (Report Writer) & A-2 (Temuan Survei): Menyusun laporan dan temuan sebelum/sesudah...",
         });
 
         const lockedPayload = {
@@ -253,14 +195,46 @@ export async function POST(request: NextRequest) {
             formulationSpec.rule_based_recommendations,
           audit_trail: formulationSpec.audit_trail,
           sdg_map: sroiResult.sdg_map,
+          sample_coverage: sampleCoverageForPrompt(formulationSpec, analysisInputs),
         };
 
-        const writerOutput = await callDeepSeekWithRetry(
-          SROI_REPORT_WRITER_SYSTEM_PROMPT,
-          buildReportWriterUserPrompt(lockedPayload),
-          ReportWriterOutputSchema,
-          0.15
-        );
+        // Prompt A-2 (Survey Insight Extractor) berjalan paralel dengan Prompt B.
+        // Non-blocking: bila gagal, analisis MVP tetap selesai tanpa surveyInsights.
+        const surveyInsightsPromise = callDeepSeekJson(
+          SROI_SURVEY_INSIGHT_SYSTEM_PROMPT,
+          buildSurveyInsightUserPrompt({
+            extractedText: extracted.combinedText,
+            programTitle: formulationSpec.program_meta.title,
+            respondentCount: formulationSpec.program_meta.respondent_count,
+            stakeholders: formulationSpec.stakeholders.map((s) => ({
+              id: s.id,
+              name: s.name,
+              n_population: s.n_population,
+              n_consulted: s.n_consulted,
+            })),
+            outcomes: formulationSpec.outcomes.map((o) => ({
+              id: o.id,
+              stakeholder_id: o.stakeholder_id,
+              indicator: o.indicator,
+              pillar: o.pillar,
+            })),
+          }),
+          SurveyInsightsSchema,
+          0.1
+        ).catch((err) => {
+          console.error("[api/ai-analyzer] survey insights gagal", err);
+          return null;
+        });
+
+        const [writerOutput, surveyInsights] = await Promise.all([
+          callDeepSeekJson(
+            SROI_REPORT_WRITER_SYSTEM_PROMPT,
+            buildReportWriterUserPrompt(lockedPayload),
+            ReportWriterOutputSchema,
+            0.15
+          ),
+          surveyInsightsPromise,
+        ]);
 
         // Stage 5: Guardrails
         send({
@@ -286,6 +260,8 @@ export async function POST(request: NextRequest) {
             formulationSpec,
             sroiResult,
             writerOutput,
+            ...(surveyInsights ? { surveyInsights } : {}),
+            ...(hasAnalysisInputs(analysisInputs) ? { analysisInputs } : {}),
             guardrails: {
               numberDiffCheck,
               blockedProxiesCount:

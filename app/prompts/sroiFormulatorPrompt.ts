@@ -140,6 +140,10 @@ export function buildFormulatorUserPrompt(input: {
   horizonYears?: number;
   discountRatePct?: number;
   notes?: string;
+  /** Total penerima manfaat program yang diisi analis (populasi). */
+  beneficiaryPopulation?: number;
+  /** Total responden yang disurvei menurut analis. */
+  respondentCount?: number;
 }): string {
   const payload = {
     context_analis: {
@@ -148,6 +152,11 @@ export function buildFormulatorUserPrompt(input: {
       horizon_years_max: input.horizonYears ?? 1,
       discount_rate_pct: input.discountRatePct ?? 5.5,
       notes: input.notes ?? null,
+      total_penerima_manfaat_program: input.beneficiaryPopulation ?? null,
+      total_responden_disurvei: input.respondentCount ?? null,
+      catatan_populasi: input.beneficiaryPopulation
+        ? "Analis menyatakan total penerima manfaat program. Isi n_population tiap stakeholder penerima manfaat secara konsisten dengan angka ini (jumlah n_population penerima manfaat langsung tidak boleh melebihinya). n_consulted tetap jumlah responden yang datanya ada di dokumen."
+        : null,
       uploaded_files: input.fileNames,
     },
     proxy_library_readonly: input.proxyLibrary,

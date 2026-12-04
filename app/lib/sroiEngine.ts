@@ -133,7 +133,9 @@ export function calculatePresentValue(
   horizonYears: number,
   discountRate: Decimal,
   startYear: number,
-  dropOffPolicy: "CONSTANT" | "LINEAR"
+  dropOffPolicy: "CONSTANT" | "LINEAR",
+  /** Drop-off tahunan (0–1). Bila diisi, manfaat tahun ke-i = net × (1 − d)^i (menggantikan policy). */
+  dropOffRate?: number
 ): Decimal {
   if (horizonYears <= 0) return new Decimal(0);
   let pv = new Decimal(0);
@@ -142,7 +144,9 @@ export function calculatePresentValue(
   for (let i = 0; i < horizonYears; i++) {
     const t = startYear + i;
     const dropFactor =
-      dropOffPolicy === "LINEAR"
+      dropOffRate !== undefined
+        ? new Decimal(1).minus(Decimal.min(1, Decimal.max(0, dropOffRate))).pow(i)
+        : dropOffPolicy === "LINEAR"
         ? new Decimal(1).minus(new Decimal(i).div(horizonYears))
         : new Decimal(1);
     const benefitT = annualNetBenefit.times(dropFactor);

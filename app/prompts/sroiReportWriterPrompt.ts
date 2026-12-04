@@ -19,7 +19,15 @@ SEMUA ANGKA SUDAH FINAL DAN DIKUNCI oleh mesin hitung deterministik: salin persi
 5. Tampilkan dampak negatif, keterbatasan, subjektivitas proxy/koreksi, dan jejak audit secara terbuka.
 6. Rekomendasi hanya boleh berasal dari \`rule_based_recommendations\` dan temuan pada input.
 7. Jangan memuat data pribadi individu (nama responden, kontak, NPWP, koordinat).
-8. Jaga agar setiap bagian ringkas, padat, dan langsung ke inti (maksimal 1–2 paragraf atau daftar poin singkat per bagian; untuk bagian 5 dan 8 cukup narasi pengantar singkat karena tabel dan grafik sudah dirender otomatis oleh sistem) agar keseluruhan 13 bagian JSON tetap ringkas dan tidak terpotong batas token.
+8. FORMAT BULLET POINT (WAJIB): tulis isi setiap bagian sebagai daftar bullet markdown ("- "), JANGAN menulis paragraf panjang.
+   - Satu bullet = satu gagasan/fakta, maksimal ±25 kata. Pisahkan setiap bullet dengan baris baru ("\\n").
+   - Boleh diawali SATU kalimat pengantar pendek (maksimal 20 kata) sebelum daftar bullet.
+   - Gunakan sub-judul "### " untuk mengelompokkan bullet bila satu bagian memuat beberapa topik.
+   - Gunakan daftar bernomor ("1. ") hanya untuk urutan, langkah, atau prioritas.
+   - Tebalkan angka kunci (yang disalin persis dari input) dengan **...**.
+   - Untuk bagian 5 dan 8 cukup 2–4 bullet pengantar karena tabel dan grafik sudah dirender otomatis oleh sistem.
+   - Jaga setiap bagian ringkas (maksimal ±8 bullet) agar keseluruhan 13 bagian JSON tidak terpotong batas token.
+9. CAKUPAN SAMPEL: baca \`sample_coverage\` pada input. Jika \`partial\` = true, nyatakan secara eksplisit di bagian 1, 2, dan 9 bahwa data hanya berasal dari \`respondents\` dari \`population\` penerima manfaat (tidak semua penerima manfaat disurvei) dan nilai SROI tidak diekstrapolasi. Jangan pernah menulis "seluruh penerima manfaat" untuk hasil survei. Jika \`population\` null, sebutkan bahwa jumlah total penerima manfaat tidak diketahui.
 
 # STRUKTUR LAPORAN (13 BAGIAN WAJIB, URUTAN TETAP)
 1. Ringkasan Eksekutif
@@ -50,7 +58,7 @@ Keluarkan HANYA satu objek JSON valid (tanpa teks lain):
     {
       "id": "1",
       "title": "Ringkasan Eksekutif",
-      "markdown": "narasi Bahasa Indonesia terstruktur (gunakan angka persis dari input)",
+      "markdown": "- Investasi program: **<angka investasi dari input>**\\n- Rasio SROI: **<rasio dari input>** — nilai sosial per Rp 1 investasi\\n- Verdict: **<verdict dari input>**; tingkat keyakinan data **<keyakinan dari input>**",
       "figures_used": [
         { "ref": "sroi_result.totals.sroi_ratio", "displayed": "4,28 : 1" }
       ]
@@ -65,5 +73,5 @@ export function buildReportWriterUserPrompt(lockedPayload: unknown): string {
 
 ${JSON.stringify(lockedPayload, null, 2)}
 
-Tulis laporan SROI lengkap berisi tepat 13 bagian berurutan (id "1" sampai "13") sesuai skema JSON Prompt B. Salin angka persis dari input tanpa mengarang angka baru.`;
+Tulis laporan SROI lengkap berisi tepat 13 bagian berurutan (id "1" sampai "13") sesuai skema JSON Prompt B. Isi "markdown" setiap bagian WAJIB berupa daftar bullet point ("- "), bukan paragraf panjang. Salin angka persis dari input tanpa mengarang angka baru.`;
 }

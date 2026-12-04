@@ -313,6 +313,59 @@ export interface DeterministicSroiOutput {
   sdg_map: Array<{ sdg: string; social_value_idr: number }>;
 }
 
+export interface AdjustmentOverrides {
+  /** 0–1 */
+  deadweightRate?: number;
+  /** 0–1 */
+  attributionRate?: number;
+  /** Rp/tahun per stakeholder */
+  displacementIdr?: number;
+  /** 0–1 per tahun */
+  dropOffRate?: number;
+}
+
+export const MANUAL_OVERRIDE_RATIONALE = "Ditetapkan manual oleh analis";
+
+/**
+ * Terapkan nilai koreksi dari form ke setiap stakeholder yang disertakan.
+ * Field yang tidak diisi tetap memakai nilai dari AI/survei.
+ */
+export function applyAdjustmentOverrides(
+  spec: FormulationSpec,
+  o: AdjustmentOverrides | undefined
+): FormulationSpec["impact_adjustments"] {
+  const base = spec.impact_adjustments;
+  if (!o || Object.values(o).every((v) => v === undefined)) return base;
+  const byId = new Map(base.map((a) => [a.stakeholder_id, a]));
+  const ids = [
+    ...new Set([...spec.stakeholders.filter((s) => s.included).map((s) => s.id), ...byId.keys()]),
+  ];
+  return ids.map((id) => {
+    const a = byId.get(id) ?? {
+      stakeholder_id: id,
+      deadweight: { rate: 0, rationale: "" },
+      attribution: { other_rate: 0, rationale: "" },
+      displacement: { annual_idr: 0, rationale: "" },
+      drop_off: { policy: "cutoff" as const, horizon_years: 1 },
+    };
+    return {
+      ...a,
+      deadweight:
+        o.deadweightRate !== undefined
+          ? { rate: o.deadweightRate, rationale: MANUAL_OVERRIDE_RATIONALE }
+          : a.deadweight,
+      attribution:
+        o.attributionRate !== undefined
+          ? { other_rate: o.attributionRate, rationale: MANUAL_OVERRIDE_RATIONALE }
+          : a.attribution,
+      displacement:
+        o.displacementIdr !== undefined
+          ? { annual_idr: o.displacementIdr, rationale: MANUAL_OVERRIDE_RATIONALE }
+          : a.displacement,
+    };
+  });
+}
+
 /**
  * Stage 2: Deterministic execution of Prompt A's FormulationSpec using Decimal.js.
  * Zero LLM math — every final SROI figure is computed & locked here.
@@ -322,8 +375,12 @@ export function executeFormulationDeterministic(
   proxyLibrary: ReadonlyProxyItem[],
   overrides?: {
     totalInvestmentOverride?: number;
+    /** Komponen investasi dari form; bila ada, tiap komponen menjadi baris investasi. */
+    investmentItems?: Array<{ label: string; value: number }>;
     horizonYearsMax?: number;
     discountRatePct?: number;
+    /** Nilai koreksi yang diisi analis di form; menggantikan nilai AI/survei untuk semua stakeholder. */
+    adjustmentOverrides?: AdjustmentOverrides;
   }
 ): DeterministicSroiOutput {
   const proxyMap = new Map(proxyLibrary.map((p) => [p.proxy_id, p]));
@@ -334,8 +391,9 @@ export function executeFormulationDeterministic(
   const stakeholderMap = new Map(
     spec.stakeholders.filter((s) => s.included).map((s) => [s.id, s])
   );
+  const dropOffRate = overrides?.adjustmentOverrides?.dropOffRate;
   const adjMap = new Map(
-    spec.impact_adjustments.map((a) => [
+    applyAdjustmentOverrides(spec, overrides?.adjustmentOverrides).map((a) => [
       a.stakeholder_id,
       {
         ...a,
@@ -380,14 +438,29 @@ export function executeFormulationDeterministic(
   ) {
     totalInvDec = new Decimal(overrides.totalInvestmentOverride);
     investmentLines.length = 0;
-    investmentLines.push({
-      id: "INV_BANTUAN_OVERRIDE",
-      description: "Nilai Bantuan / Total Investasi (Aspek Bantuan)",
-      amount_idr: overrides.totalInvestmentOverride,
-      timing_year: 0,
-      payer: "Program CSR / Bantuan",
-      pv_idr: overrides.totalInvestmentOverride,
-    });
+    const items = (overrides.investmentItems ?? []).filter((it) => it.value > 0);
+    const itemsTotal = items.reduce((acc, it) => acc.plus(it.value), new Decimal(0));
+    if (items.length > 0 && itemsTotal.equals(totalInvDec)) {
+      items.forEach((it, i) =>
+        investmentLines.push({
+          id: `INV_FORM_${i + 1}`,
+          description: it.label,
+          amount_idr: it.value,
+          timing_year: 0,
+          payer: "Program CSR / Bantuan",
+          pv_idr: it.value,
+        })
+      );
+    } else {
+      investmentLines.push({
+        id: "INV_BANTUAN_OVERRIDE",
+        description: "Nilai Bantuan / Total Investasi (Aspek Bantuan)",
+        amount_idr: overrides.totalInvestmentOverride,
+        timing_year: 0,
+        payer: "Program CSR / Bantuan",
+        pv_idr: overrides.totalInvestmentOverride,
+      });
+    }
   }
 
   // Outcomes per stakeholder — izinkan nilai langsung/wawancara dari dokumen/Excel tanpa terblokir Proxy Library
@@ -469,7 +542,7 @@ export function executeFormulationDeterministic(
     const afterDwAnnual = grossAnnual.times(new Decimal(1).minus(dw));
     const netAnnual = afterDwAnnual.times(new Decimal(1).minus(attr));
 
-    let pvOutcome = calculatePresentValue(netAnnual, horizon, rDec, 1, policy);
+    let pvOutcome = calculatePresentValue(netAnnual, horizon, rDec, 1, policy, dropOffRate);
     const signMultiplier = out.direction === "negative" ? -1 : 1;
     if (out.direction === "negative") {
       pvOutcome = pvOutcome.neg();
@@ -504,7 +577,7 @@ export function executeFormulationDeterministic(
 
     let appliedDisp = new Decimal(0);
     if (disp.gt(0)) {
-      const dispPv = calculatePresentValue(disp, horizon, rDec, 1, policy);
+      const dispPv = calculatePresentValue(disp, horizon, rDec, 1, policy, dropOffRate);
       pvByStakeholder[sid] = pvByStakeholder[sid].minus(dispPv);
       dispByStakeholder[sid] = (dispByStakeholder[sid] ?? new Decimal(0)).plus(disp);
       appliedDisp = disp;
@@ -696,7 +769,10 @@ export function executeFormulationDeterministic(
     parameters: {
       discount_rate: rDec.toNumber(),
       horizon_years: horizonCap,
-      drop_off: "cutoff",
+      drop_off:
+        dropOffRate !== undefined
+          ? `${new Decimal(dropOffRate).times(100).toDecimalPlaces(2).toString().replace(".", ",")}%/tahun`
+          : "cutoff",
     },
     sensitivity,
     verdict: {

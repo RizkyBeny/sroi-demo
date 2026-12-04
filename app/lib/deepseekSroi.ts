@@ -1,4 +1,17 @@
 import { z } from "zod";
+import type { SurveyInsights } from "@/app/lib/fullReport/surveyInsights";
+import type { AdjustmentOverrides } from "@/app/lib/aiSroiExecutor";
+
+export interface AnalysisInputs {
+  /** Total penerima manfaat program yang diisi analis. */
+  beneficiaryPopulation?: number;
+  /** Total responden yang disurvei menurut analis. */
+  respondentCount?: number;
+  /** Komponen Nilai Total Investasi Program yang diisi analis. */
+  investmentItems?: Array<{ label: string; value: number }>;
+  /** Nilai koreksi manual (rate 0–1, Rupiah/tahun). */
+  adjustmentOverrides?: AdjustmentOverrides;
+}
 import {
   SROI_FORMULATOR_SYSTEM_PROMPT,
   buildFormulatorUserPrompt,
@@ -22,6 +35,10 @@ export interface TwoStageAiSroiResult {
   formulationSpec: FormulationSpec;
   sroiResult: DeterministicSroiOutput;
   writerOutput: ReportWriterOutput;
+  /** Temuan survei terstruktur (Prompt A-2) untuk Full Report. Tidak ada pada analisis lama. */
+  surveyInsights?: SurveyInsights;
+  /** Input analis dari form (populasi & koreksi manual). Tidak ada pada analisis lama. */
+  analysisInputs?: AnalysisInputs;
   guardrails: {
     numberDiffCheck: {
       passed: boolean;
@@ -33,7 +50,7 @@ export interface TwoStageAiSroiResult {
   };
 }
 
-async function callDeepSeekJson<T>(
+export async function callDeepSeekJson<T>(
   systemPrompt: string,
   userPrompt: string,
   schema: z.ZodType<T>,

@@ -1,6 +1,7 @@
 import { requireSession } from "@/app/lib/auth";
 import { AppShell } from "@/app/components/AppShell";
 import { AiReportDocument } from "@/app/ai-analyzer/components/AiReportDocument";
+import { isDriveExportConfigured } from "@/app/lib/gdocExport/driveClient";
 
 export default async function AiAnalyzerReportPage({
   params,
@@ -12,7 +13,7 @@ export default async function AiAnalyzerReportPage({
 
   return (
     <AppShell user={session}>
-      <AiReportDocument reportId={id} />
+      <AiReportDocument reportId={id} gdocExportEnabled={isDriveExportConfigured()} />
     </AppShell>
   );
 }
