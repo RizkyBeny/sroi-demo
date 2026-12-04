@@ -7,7 +7,8 @@ import { SurveysClient } from "./SurveysClient";
 export default async function SurveysPage() {
   const session = await requireSession();
 
-  const [responses, programs, waves, formVersions, batches] = await Promise.all([
+  const [responses, programs, waves, formVersions, batches, objects] =
+    await Promise.all([
     prisma.surveyResponse.findMany({
       where: { wave: { program: { orgId: session.orgId } } },
       include: {
@@ -39,6 +40,10 @@ export default async function SurveysPage() {
       where: { orgId: session.orgId },
       orderBy: { createdAt: "desc" },
       take: 10,
+    }),
+    prisma.csrObject.findMany({
+      where: { orgId: session.orgId },
+      select: { respondentCode: true },
     }),
   ]);
 
@@ -82,6 +87,7 @@ export default async function SurveysPage() {
             createdAt: b.createdAt.toISOString(),
           }))}
           canImport={hasPermission(session.role, "survey:import")}
+          objectCodes={objects.map((o) => o.respondentCode)}
         />
       </div>
     </AppShell>

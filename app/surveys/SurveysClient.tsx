@@ -10,6 +10,9 @@ import {
   Upload,
   RotateCcw,
   FileSpreadsheet,
+  AlertTriangle,
+  CircleX,
+  CircleCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -52,6 +55,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { formatDateTimeID } from "@/lib/formatters";
+import { checkSurveyImport } from "@/app/lib/surveyImportCheck";
 
 interface SurveyRow {
   id: string;
@@ -78,6 +82,7 @@ export function SurveysClient({
   forms,
   batches,
   canImport,
+  objectCodes,
 }: {
   responses: SurveyRow[];
   programs: { id: string; name: string }[];
@@ -92,6 +97,7 @@ export function SurveysClient({
     createdAt: string;
   }>;
   canImport: boolean;
+  objectCodes: string[];
 }) {
   const router = useRouter();
   const [importOpen, setImportOpen] = React.useState(false);
@@ -105,8 +111,30 @@ export function SurveysClient({
     Array<{ respondentCode: string; answers: Record<string, unknown> }>
   >([]);
   const [importing, setImporting] = React.useState(false);
+  const [fileMeta, setFileMeta] = React.useState<{
+    sheetName: string;
+    headers: string[];
+  } | null>(null);
 
   const selectedForm = forms.find((f) => f.versionId === formVersionId);
+  const registeredCodes = React.useMemo(
+    () => new Set(objectCodes.map((c) => c.toUpperCase())),
+    [objectCodes]
+  );
+  const check = React.useMemo(
+    () =>
+      fileMeta
+        ? checkSurveyImport({
+            sheetName: fileMeta.sheetName,
+            headers: fileMeta.headers,
+            rows: parsedRows,
+            selectedForm,
+            forms,
+            registeredCodes,
+          })
+        : null,
+    [fileMeta, parsedRows, selectedForm, forms, registeredCodes]
+  );
 
   function handleDownloadTemplate() {
     if (!selectedForm) return;
@@ -133,7 +161,14 @@ export function SurveysClient({
     setFileName(file.name);
     const buf = await file.arrayBuffer();
     const wb = XLSX.read(buf);
-    const sheet = wb.Sheets[wb.SheetNames[0]];
+    const sheetName = wb.SheetNames[0] ?? "";
+    const sheet = wb.Sheets[sheetName];
+    const headerRow =
+      XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1 })[0] ?? [];
+    setFileMeta({
+      sheetName,
+      headers: headerRow.map((h) => String(h ?? "").trim()).filter(Boolean),
+    });
     const raw = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet);
     const rows = raw.map((r) => {
       const { respondentCode, ...rest } = r;
@@ -165,6 +200,7 @@ export function SurveysClient({
       );
       setImportOpen(false);
       setParsedRows([]);
+      setFileMeta(null);
       router.refresh();
     } finally {
       setImporting(false);
@@ -289,10 +325,35 @@ export function SurveysClient({
                     />
                   </div>
 
-                  {parsedRows.length > 0 && (
-                    <p className="text-xs text-primary font-medium">
-                      {parsedRows.length} baris siap diimpor dari {fileName}.
-                    </p>
+                  {check && (
+                    <div className="space-y-2">
+                      {check.issues.map((issue, idx) => (
+                        <div
+                          key={idx}
+                          className={
+                            issue.level === "error"
+                              ? "flex gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-2.5 text-xs text-destructive"
+                              : "flex gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-700 dark:text-amber-400"
+                          }
+                        >
+                          {issue.level === "error" ? (
+                            <CircleX className="size-4 shrink-0" />
+                          ) : (
+                            <AlertTriangle className="size-4 shrink-0" />
+                          )}
+                          <span>{issue.message}</span>
+                        </div>
+                      ))}
+                      {check.canCommit && (
+                        <p className="flex items-center gap-1.5 text-xs text-primary font-medium">
+                          <CircleCheck className="size-4" />
+                          {check.importableRows} dari {parsedRows.length} baris
+                          siap diimpor dari {fileName} (
+                          {check.matchedQuestionCodes.length} kolom pertanyaan
+                          cocok).
+                        </p>
+                      )}
+                    </div>
                   )}
                 </div>
                 <DialogFooter>
@@ -303,7 +364,7 @@ export function SurveysClient({
                     Batal
                   </Button>
                   <Button
-                    disabled={importing || parsedRows.length === 0}
+                    disabled={importing || !check?.canCommit}
                     onClick={handleCommitImport}
                   >
                     {importing ? "Mengimpor..." : "Commit Import"}
